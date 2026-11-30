@@ -4,7 +4,7 @@ authenticated style-resource client.</p>
 base address; the sprite protocol resolves the index document at
 <code>&lt;base&gt;.json</code> and the sheet at <code>&lt;base&gt;.png</code>. Both are served only to a
 request carrying the provider’s credential, so the fetches go through
-<a href="../../rustic_maps_core/style_resources/trait.StyleResourceClient.html" title="trait rustic_maps_core::style_resources::StyleResourceClient"><code>StyleResourceClient</code></a> and the credential never reaches this crate. The
+[<code>StyleResourceClient</code>] and the credential never reaches this crate. The
 base resolves against the style document’s own address, exactly as a glyph
 template does, and the resolved address must land on the document’s origin
 or on a host the provider declared: any other host is refused before a

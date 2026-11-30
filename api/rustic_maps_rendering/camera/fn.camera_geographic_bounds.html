@@ -2,7 +2,7 @@
     camera: &amp;<a class="struct" href="struct.MapCamera.html" title="struct rustic_maps_rendering::camera::MapCamera">MapCamera</a>,
     viewport: &amp;<a class="struct" href="struct.ViewportPixels.html" title="struct rustic_maps_rendering::camera::ViewportPixels">ViewportPixels</a>,
     field_of_view_degrees: <a class="primitive" href="https://doc.rust-lang.org/1.99.0/std/primitive.f64.html">f64</a>,
-) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.99.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;<a class="struct" href="../../geospatial_types/bounding_box/struct.BoundingBox.html" title="struct geospatial_types::bounding_box::BoundingBox">BoundingBox</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>The geographic bounds of <code>viewport</code> at the camera’s pose.</p>
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.99.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;BoundingBox&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>The geographic bounds of <code>viewport</code> at the camera’s pose.</p>
 <p>The four viewport corners are unprojected first; a steep pitch can put the
 far corner below the horizon, so when fewer than
 <a href="constant.MINIMUM_UNPROJECTED_BOUNDS_CORNER_COUNT.html" title="constant rustic_maps_rendering::camera::MINIMUM_UNPROJECTED_BOUNDS_CORNER_COUNT"><code>MINIMUM_UNPROJECTED_BOUNDS_CORNER_COUNT</code></a> corners reach the ground the

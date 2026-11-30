@@ -45,7 +45,7 @@
 <a href=#45 id=45 data-nosnippet>45</a>
 <a href=#46 id=46 data-nosnippet>46</a></span><span class="kw">use </span><span class="kw">crate</span>::geojson_source::{GeoJsonTilingOptions, tile_geojson_for_tile};
 <a href=#47 id=47 data-nosnippet>47</a><span class="kw">use </span><span class="kw">crate</span>::labels::{MapLabelCandidate, label_candidates_for_compiled_layer_at_zoom};
-<a href=#48 id=48 data-nosnippet>48</a><span class="kw">use </span><span class="kw">crate</span>::overlay::MapOverlay;
+<a href=#48 id=48 data-nosnippet>48</a><span class="kw">use </span><span class="kw">crate</span>::overlay::{MapOverlay, SharedStyledLayers};
 <a href=#49 id=49 data-nosnippet>49</a><span class="kw">use </span><span class="kw">crate</span>::projection::normalized_world_to_coordinate;
 <a href=#50 id=50 data-nosnippet>50</a><span class="kw">use </span><span class="kw">crate</span>::tile_key::TileKey;
 <a href=#51 id=51 data-nosnippet>51</a><span class="kw">use </span><span class="kw">crate</span>::vector_base::decode_wire_vector_tile;
@@ -763,584 +763,587 @@
 <a href=#763 id=763 data-nosnippet>763</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Default)]
 <a href=#764 id=764 data-nosnippet>764</a></span><span class="kw">pub struct </span>MultiSourceVectorFrame {
 <a href=#765 id=765 data-nosnippet>765</a>    <span class="doccomment">/// The overlays in global style order: every source's layer 0 before any
-<a href=#766 id=766 data-nosnippet>766</a>    /// source's layer 1.
-<a href=#767 id=767 data-nosnippet>767</a>    </span><span class="kw">pub </span>overlays: Vec&lt;MapOverlay&gt;,
-<a href=#768 id=768 data-nosnippet>768</a>    <span class="doccomment">/// The frame's label candidates, in layer order.
-<a href=#769 id=769 data-nosnippet>769</a>    </span><span class="kw">pub </span>label_candidates: Vec&lt;MapLabelCandidate&gt;,
-<a href=#770 id=770 data-nosnippet>770</a>    <span class="doccomment">/// How many source tiles contributed geometry.
-<a href=#771 id=771 data-nosnippet>771</a>    </span><span class="kw">pub </span>drawn_source_tile_count: usize,
-<a href=#772 id=772 data-nosnippet>772</a>    <span class="doccomment">/// How many source tiles failed to fetch or decode.
-<a href=#773 id=773 data-nosnippet>773</a>    </span><span class="kw">pub </span>failed_source_tile_count: usize,
-<a href=#774 id=774 data-nosnippet>774</a>    <span class="doccomment">/// The binding diagnostics the frame's style carried.
-<a href=#775 id=775 data-nosnippet>775</a>    </span><span class="kw">pub </span>diagnostics: Vec&lt;SourceBindingDiagnostic&gt;,
-<a href=#776 id=776 data-nosnippet>776</a>    <span class="doccomment">/// The attribution line the frame's sources require.
-<a href=#777 id=777 data-nosnippet>777</a>    </span><span class="kw">pub </span>attribution_text: String,
-<a href=#778 id=778 data-nosnippet>778</a>}
-<a href=#779 id=779 data-nosnippet>779</a>
-<a href=#780 id=780 data-nosnippet>780</a><span class="doccomment">/// Resolves one frame from several vector sources plus any GeoJSON sources.
-<a href=#781 id=781 data-nosnippet>781</a>///
-<a href=#782 id=782 data-nosnippet>782</a>/// Each vector source's visible tiles are fetched through its own provider,
-<a href=#783 id=783 data-nosnippet>783</a>/// with its TileJSON zoom clamp, scheme flip and bounds applied. Each layer is
-<a href=#784 id=784 data-nosnippet>784</a>/// then styled against the tile of the source it names, and the resulting
-<a href=#785 id=785 data-nosnippet>785</a>/// batches concatenate in global compiled layer order. Raster layers are
-<a href=#786 id=786 data-nosnippet>786</a>/// skipped: [`raster_layer_requests`] routes them to the raster scheduler.
-<a href=#787 id=787 data-nosnippet>787</a></span><span class="kw">pub async fn </span>resolve_multi_source_vector_frame(
-<a href=#788 id=788 data-nosnippet>788</a>    bound: <span class="kw-2">&amp;</span>BoundStyleSources,
-<a href=#789 id=789 data-nosnippet>789</a>    visible_tile_keys: <span class="kw-2">&amp;</span>[TileKey],
-<a href=#790 id=790 data-nosnippet>790</a>    style_zoom_level: f64,
-<a href=#791 id=791 data-nosnippet>791</a>) -&gt; MultiSourceVectorFrame {
-<a href=#792 id=792 data-nosnippet>792</a>    <span class="kw">let </span><span class="kw-2">mut </span>visible_keys = visible_tile_keys.to_vec();
-<a href=#793 id=793 data-nosnippet>793</a>    visible_keys.sort();
-<a href=#794 id=794 data-nosnippet>794</a>    visible_keys.dedup();
-<a href=#795 id=795 data-nosnippet>795</a>
-<a href=#796 id=796 data-nosnippet>796</a>    <span class="comment">// Fetch every vector source's admitted tiles concurrently. Each future
-<a href=#797 id=797 data-nosnippet>797</a>    // borrows its source and the visible list, so no lock spans an await.
-<a href=#798 id=798 data-nosnippet>798</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>fetch_futures = Vec::new();
-<a href=#799 id=799 data-nosnippet>799</a>    <span class="kw">for </span>source <span class="kw">in </span>bound.vector_sources.values() {
-<a href=#800 id=800 data-nosnippet>800</a>        <span class="kw">for </span>tile_key <span class="kw">in </span><span class="kw-2">&amp;</span>visible_keys {
-<a href=#801 id=801 data-nosnippet>801</a>            <span class="kw">let </span>source = Arc::clone(source);
-<a href=#802 id=802 data-nosnippet>802</a>            <span class="kw">let </span>tile_key = <span class="kw-2">*</span>tile_key;
-<a href=#803 id=803 data-nosnippet>803</a>            fetch_futures.push(<span class="kw">async move </span>{
-<a href=#804 id=804 data-nosnippet>804</a>                (
-<a href=#805 id=805 data-nosnippet>805</a>                    source.source_id.clone(),
-<a href=#806 id=806 data-nosnippet>806</a>                    tile_key,
-<a href=#807 id=807 data-nosnippet>807</a>                    source.fetch_tile(tile_key).<span class="kw">await</span>,
-<a href=#808 id=808 data-nosnippet>808</a>                )
-<a href=#809 id=809 data-nosnippet>809</a>            });
-<a href=#810 id=810 data-nosnippet>810</a>        }
-<a href=#811 id=811 data-nosnippet>811</a>    }
-<a href=#812 id=812 data-nosnippet>812</a>    <span class="kw">let </span><span class="kw-2">mut </span>source_tiles: BTreeMap&lt;(String, TileKey), Arc&lt;VectorTile&gt;&gt; = BTreeMap::new();
-<a href=#813 id=813 data-nosnippet>813</a>    <span class="kw">let </span><span class="kw-2">mut </span>frame = MultiSourceVectorFrame {
-<a href=#814 id=814 data-nosnippet>814</a>        diagnostics: bound.diagnostics.clone(),
-<a href=#815 id=815 data-nosnippet>815</a>        attribution_text: bound.attribution_text(),
-<a href=#816 id=816 data-nosnippet>816</a>        ..MultiSourceVectorFrame::default()
-<a href=#817 id=817 data-nosnippet>817</a>    };
-<a href=#818 id=818 data-nosnippet>818</a>    <span class="kw">for </span>(source_id, tile_key, fetched_tile) <span class="kw">in </span>join_all(fetch_futures).<span class="kw">await </span>{
-<a href=#819 id=819 data-nosnippet>819</a>        <span class="kw">match </span>fetched_tile {
-<a href=#820 id=820 data-nosnippet>820</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(tile)) =&gt; {
-<a href=#821 id=821 data-nosnippet>821</a>                frame.drawn_source_tile_count += <span class="number">1</span>;
-<a href=#822 id=822 data-nosnippet>822</a>                source_tiles.insert((source_id, tile_key), tile);
-<a href=#823 id=823 data-nosnippet>823</a>            }
-<a href=#824 id=824 data-nosnippet>824</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) =&gt; {}
-<a href=#825 id=825 data-nosnippet>825</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; frame.failed_source_tile_count += <span class="number">1</span>,
-<a href=#826 id=826 data-nosnippet>826</a>        }
-<a href=#827 id=827 data-nosnippet>827</a>    }
-<a href=#828 id=828 data-nosnippet>828</a>    <span class="comment">// A GeoJSON source tiles locally and deterministically, so it costs no
-<a href=#829 id=829 data-nosnippet>829</a>    // network and cannot fail the frame as a whole.
-<a href=#830 id=830 data-nosnippet>830</a>    </span><span class="kw">for </span>source <span class="kw">in </span>bound.geojson_sources.values() {
-<a href=#831 id=831 data-nosnippet>831</a>        <span class="kw">for </span>tile_key <span class="kw">in </span><span class="kw-2">&amp;</span>visible_keys {
-<a href=#832 id=832 data-nosnippet>832</a>            <span class="kw">match </span>source.tile(<span class="kw-2">*</span>tile_key) {
-<a href=#833 id=833 data-nosnippet>833</a>                <span class="prelude-val">Ok</span>(tile) =&gt; {
-<a href=#834 id=834 data-nosnippet>834</a>                    frame.drawn_source_tile_count += <span class="number">1</span>;
-<a href=#835 id=835 data-nosnippet>835</a>                    source_tiles.insert((source.source_id.clone(), <span class="kw-2">*</span>tile_key), Arc::new(tile));
-<a href=#836 id=836 data-nosnippet>836</a>                }
-<a href=#837 id=837 data-nosnippet>837</a>                <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; frame.failed_source_tile_count += <span class="number">1</span>,
-<a href=#838 id=838 data-nosnippet>838</a>            }
-<a href=#839 id=839 data-nosnippet>839</a>        }
-<a href=#840 id=840 data-nosnippet>840</a>    }
-<a href=#841 id=841 data-nosnippet>841</a>
-<a href=#842 id=842 data-nosnippet>842</a>    <span class="kw">let </span><span class="kw-2">mut </span>layer_batches: Vec&lt;Vec&lt;MapOverlay&gt;&gt; = <span class="macro">vec!</span>[Vec::new(); bound.style.layer_count()];
-<a href=#843 id=843 data-nosnippet>843</a>    <span class="kw">for </span>layer <span class="kw">in </span><span class="kw-2">&amp;</span>bound.style.layers {
-<a href=#844 id=844 data-nosnippet>844</a>        <span class="kw">if </span><span class="macro">matches!</span>(
-<a href=#845 id=845 data-nosnippet>845</a>            layer.kind,
-<a href=#846 id=846 data-nosnippet>846</a>            CompiledLayerKind::Raster | CompiledLayerKind::Background | CompiledLayerKind::Other
-<a href=#847 id=847 data-nosnippet>847</a>        ) {
-<a href=#848 id=848 data-nosnippet>848</a>            <span class="kw">continue</span>;
-<a href=#849 id=849 data-nosnippet>849</a>        }
-<a href=#850 id=850 data-nosnippet>850</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(source_id) = layer.source.as_deref() <span class="kw">else </span>{
-<a href=#851 id=851 data-nosnippet>851</a>            <span class="kw">continue</span>;
-<a href=#852 id=852 data-nosnippet>852</a>        };
-<a href=#853 id=853 data-nosnippet>853</a>        <span class="kw">for </span>tile_key <span class="kw">in </span><span class="kw-2">&amp;</span>visible_keys {
-<a href=#854 id=854 data-nosnippet>854</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(tile) = source_tiles.get(<span class="kw-2">&amp;</span>(source_id.to_string(), <span class="kw-2">*</span>tile_key)) <span class="kw">else </span>{
-<a href=#855 id=855 data-nosnippet>855</a>                <span class="kw">continue</span>;
-<a href=#856 id=856 data-nosnippet>856</a>            };
-<a href=#857 id=857 data-nosnippet>857</a>            <span class="kw">let </span>address = vector_tile_address(<span class="kw-2">*</span>tile_key);
-<a href=#858 id=858 data-nosnippet>858</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(batch) = layer_batches.get_mut(layer.order_index) {
-<a href=#859 id=859 data-nosnippet>859</a>                batch.extend(overlays_for_compiled_layer_at_zoom(
-<a href=#860 id=860 data-nosnippet>860</a>                    tile,
-<a href=#861 id=861 data-nosnippet>861</a>                    address,
-<a href=#862 id=862 data-nosnippet>862</a>                    layer,
-<a href=#863 id=863 data-nosnippet>863</a>                    style_zoom_level,
-<a href=#864 id=864 data-nosnippet>864</a>                ));
-<a href=#865 id=865 data-nosnippet>865</a>            }
-<a href=#866 id=866 data-nosnippet>866</a>            <span class="kw">if </span>layer.kind == CompiledLayerKind::Symbol {
-<a href=#867 id=867 data-nosnippet>867</a>                frame
-<a href=#868 id=868 data-nosnippet>868</a>                    .label_candidates
-<a href=#869 id=869 data-nosnippet>869</a>                    .extend(label_candidates_for_compiled_layer_at_zoom(
-<a href=#870 id=870 data-nosnippet>870</a>                        tile,
-<a href=#871 id=871 data-nosnippet>871</a>                        address,
-<a href=#872 id=872 data-nosnippet>872</a>                        layer,
-<a href=#873 id=873 data-nosnippet>873</a>                        style_zoom_level,
-<a href=#874 id=874 data-nosnippet>874</a>                    ));
-<a href=#875 id=875 data-nosnippet>875</a>            }
-<a href=#876 id=876 data-nosnippet>876</a>        }
-<a href=#877 id=877 data-nosnippet>877</a>    }
-<a href=#878 id=878 data-nosnippet>878</a>    frame.overlays = layer_batches.into_iter().flatten().collect();
-<a href=#879 id=879 data-nosnippet>879</a>    frame
-<a href=#880 id=880 data-nosnippet>880</a>}
-<a href=#881 id=881 data-nosnippet>881</a>
-<a href=#882 id=882 data-nosnippet>882</a><span class="doccomment">/// One raster layer's tile request group, ready for a
-<a href=#883 id=883 data-nosnippet>883</a>/// [`crate::tile_scheduler::TileScheduler`] built over the bound source's
-<a href=#884 id=884 data-nosnippet>884</a>/// provider.
-<a href=#885 id=885 data-nosnippet>885</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
-<a href=#886 id=886 data-nosnippet>886</a></span><span class="kw">pub struct </span>RasterLayerRequest {
-<a href=#887 id=887 data-nosnippet>887</a>    <span class="doccomment">/// The style layer id.
-<a href=#888 id=888 data-nosnippet>888</a>    </span><span class="kw">pub </span>layer_id: String,
-<a href=#889 id=889 data-nosnippet>889</a>    <span class="doccomment">/// The style source id the layer reads.
-<a href=#890 id=890 data-nosnippet>890</a>    </span><span class="kw">pub </span>source_id: String,
-<a href=#891 id=891 data-nosnippet>891</a>    <span class="doccomment">/// The tile addresses to feed the raster scheduler, after the source's
-<a href=#892 id=892 data-nosnippet>892</a>    /// zoom span, bounds and scheme policy.
-<a href=#893 id=893 data-nosnippet>893</a>    </span><span class="kw">pub </span>tile_keys: Vec&lt;TileKey&gt;,
-<a href=#894 id=894 data-nosnippet>894</a>}
-<a href=#895 id=895 data-nosnippet>895</a>
-<a href=#896 id=896 data-nosnippet>896</a><span class="doccomment">/// Routes every visible `raster` style layer to its bound raster source.
-<a href=#897 id=897 data-nosnippet>897</a>///
-<a href=#898 id=898 data-nosnippet>898</a>/// The returned groups are in compiled layer order. Each group's
-<a href=#899 id=899 data-nosnippet>899</a>/// [`RasterLayerRequest::tile_keys`] is what the host passes to a
-<a href=#900 id=900 data-nosnippet>900</a>/// [`crate::tile_scheduler::TileScheduler`] constructed with the source's
-<a href=#901 id=901 data-nosnippet>901</a>/// [`BoundRasterSource`] as the provider, so a style raster layer composites
-<a href=#902 id=902 data-nosnippet>902</a>/// through the existing raster scheduler and never the vector overlay
-<a href=#903 id=903 data-nosnippet>903</a>/// pipeline. A layer whose source is unbound, not raster, outside its zoom
-<a href=#904 id=904 data-nosnippet>904</a>/// span or off its bounds contributes no request.
-<a href=#905 id=905 data-nosnippet>905</a></span><span class="kw">pub fn </span>raster_layer_requests(
-<a href=#906 id=906 data-nosnippet>906</a>    bound: <span class="kw-2">&amp;</span>BoundStyleSources,
-<a href=#907 id=907 data-nosnippet>907</a>    visible_tile_keys: <span class="kw-2">&amp;</span>[TileKey],
-<a href=#908 id=908 data-nosnippet>908</a>    style_zoom_level: f64,
-<a href=#909 id=909 data-nosnippet>909</a>) -&gt; Vec&lt;RasterLayerRequest&gt; {
-<a href=#910 id=910 data-nosnippet>910</a>    <span class="kw">let </span><span class="kw-2">mut </span>visible_keys = visible_tile_keys.to_vec();
-<a href=#911 id=911 data-nosnippet>911</a>    visible_keys.sort();
-<a href=#912 id=912 data-nosnippet>912</a>    visible_keys.dedup();
-<a href=#913 id=913 data-nosnippet>913</a>    <span class="kw">let </span><span class="kw-2">mut </span>requests = Vec::new();
-<a href=#914 id=914 data-nosnippet>914</a>    <span class="kw">for </span>layer <span class="kw">in </span><span class="kw-2">&amp;</span>bound.style.layers {
-<a href=#915 id=915 data-nosnippet>915</a>        <span class="kw">if </span>layer.kind != CompiledLayerKind::Raster || !layer.is_visible_at_zoom(style_zoom_level) {
-<a href=#916 id=916 data-nosnippet>916</a>            <span class="kw">continue</span>;
-<a href=#917 id=917 data-nosnippet>917</a>        }
-<a href=#918 id=918 data-nosnippet>918</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(source_id) = layer.source.as_deref() <span class="kw">else </span>{
-<a href=#919 id=919 data-nosnippet>919</a>            <span class="kw">continue</span>;
-<a href=#920 id=920 data-nosnippet>920</a>        };
-<a href=#921 id=921 data-nosnippet>921</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(source) = bound.raster_sources.get(source_id) <span class="kw">else </span>{
-<a href=#922 id=922 data-nosnippet>922</a>            <span class="kw">continue</span>;
-<a href=#923 id=923 data-nosnippet>923</a>        };
-<a href=#924 id=924 data-nosnippet>924</a>        <span class="kw">let </span>tile_keys = visible_keys
-<a href=#925 id=925 data-nosnippet>925</a>            .iter()
-<a href=#926 id=926 data-nosnippet>926</a>            .copied()
-<a href=#927 id=927 data-nosnippet>927</a>            .filter(|tile_key| source.policy.fetch_tile_key(<span class="kw-2">*</span>tile_key).is_some())
-<a href=#928 id=928 data-nosnippet>928</a>            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
-<a href=#929 id=929 data-nosnippet>929</a>        <span class="kw">if </span>tile_keys.is_empty() {
-<a href=#930 id=930 data-nosnippet>930</a>            <span class="kw">continue</span>;
-<a href=#931 id=931 data-nosnippet>931</a>        }
-<a href=#932 id=932 data-nosnippet>932</a>        requests.push(RasterLayerRequest {
-<a href=#933 id=933 data-nosnippet>933</a>            layer_id: layer.id.clone(),
-<a href=#934 id=934 data-nosnippet>934</a>            source_id: source_id.to_string(),
-<a href=#935 id=935 data-nosnippet>935</a>            tile_keys,
-<a href=#936 id=936 data-nosnippet>936</a>        });
-<a href=#937 id=937 data-nosnippet>937</a>    }
-<a href=#938 id=938 data-nosnippet>938</a>    requests
-<a href=#939 id=939 data-nosnippet>939</a>}
-<a href=#940 id=940 data-nosnippet>940</a>
-<a href=#941 id=941 data-nosnippet>941</a><span class="doccomment">/// The geographic bounds of one web-mercator tile as
-<a href=#942 id=942 data-nosnippet>942</a>/// `[west, south, east, north]`.
-<a href=#943 id=943 data-nosnippet>943</a></span><span class="kw">pub fn </span>tile_geographic_bounds(tile_key: TileKey) -&gt; [f64; <span class="number">4</span>] {
-<a href=#944 id=944 data-nosnippet>944</a>    <span class="kw">let </span>tiles_per_axis = <span class="number">1u64
-<a href=#945 id=945 data-nosnippet>945</a>        </span>.checked_shl(u32::from(tile_key.zoom_level))
-<a href=#946 id=946 data-nosnippet>946</a>        .unwrap_or(u64::MAX) <span class="kw">as </span>f64;
-<a href=#947 id=947 data-nosnippet>947</a>    <span class="kw">let </span>west = f64::from(tile_key.tile_x) / tiles_per_axis;
-<a href=#948 id=948 data-nosnippet>948</a>    <span class="kw">let </span>east = (f64::from(tile_key.tile_x) + <span class="number">1.0</span>) / tiles_per_axis;
-<a href=#949 id=949 data-nosnippet>949</a>    <span class="kw">let </span>north = f64::from(tile_key.tile_y) / tiles_per_axis;
-<a href=#950 id=950 data-nosnippet>950</a>    <span class="kw">let </span>south = (f64::from(tile_key.tile_y) + <span class="number">1.0</span>) / tiles_per_axis;
-<a href=#951 id=951 data-nosnippet>951</a>    <span class="kw">let </span>north_west = normalized_world_to_coordinate([west, north]);
-<a href=#952 id=952 data-nosnippet>952</a>    <span class="kw">let </span>south_east = normalized_world_to_coordinate([east, south]);
-<a href=#953 id=953 data-nosnippet>953</a>    [
-<a href=#954 id=954 data-nosnippet>954</a>        north_west.longitude,
-<a href=#955 id=955 data-nosnippet>955</a>        south_east.latitude,
-<a href=#956 id=956 data-nosnippet>956</a>        south_east.longitude,
-<a href=#957 id=957 data-nosnippet>957</a>        north_west.latitude,
-<a href=#958 id=958 data-nosnippet>958</a>    ]
-<a href=#959 id=959 data-nosnippet>959</a>}
-<a href=#960 id=960 data-nosnippet>960</a>
-<a href=#961 id=961 data-nosnippet>961</a><span class="doccomment">/// Flips a row from the XYZ (north-origin) convention to TMS (south-origin).
-<a href=#962 id=962 data-nosnippet>962</a></span><span class="kw">pub fn </span>flipped_tile_row(tile_y: u32, zoom_level: u8) -&gt; u32 {
-<a href=#963 id=963 data-nosnippet>963</a>    <span class="kw">let </span>tiles_per_axis = <span class="number">1u64</span>.checked_shl(u32::from(zoom_level)).unwrap_or(u64::MAX);
-<a href=#964 id=964 data-nosnippet>964</a>    tiles_per_axis
-<a href=#965 id=965 data-nosnippet>965</a>        .saturating_sub(<span class="number">1</span>)
-<a href=#966 id=966 data-nosnippet>966</a>        .saturating_sub(u64::from(tile_y)) <span class="kw">as </span>u32
-<a href=#967 id=967 data-nosnippet>967</a>}
-<a href=#968 id=968 data-nosnippet>968</a>
-<a href=#969 id=969 data-nosnippet>969</a><span class="doccomment">/// The address the vector conversion uses for a tile key.
-<a href=#970 id=970 data-nosnippet>970</a></span><span class="kw">fn </span>vector_tile_address(tile_key: TileKey) -&gt; VectorTileAddress {
-<a href=#971 id=971 data-nosnippet>971</a>    VectorTileAddress {
-<a href=#972 id=972 data-nosnippet>972</a>        zoom_level: tile_key.zoom_level,
-<a href=#973 id=973 data-nosnippet>973</a>        tile_x: tile_key.tile_x,
-<a href=#974 id=974 data-nosnippet>974</a>        tile_y: tile_key.tile_y,
-<a href=#975 id=975 data-nosnippet>975</a>    }
-<a href=#976 id=976 data-nosnippet>976</a>}
-<a href=#977 id=977 data-nosnippet>977</a>
-<a href=#978 id=978 data-nosnippet>978</a><span class="attr">#[cfg(test)]
-<a href=#979 id=979 data-nosnippet>979</a></span><span class="kw">mod </span>tests {
-<a href=#980 id=980 data-nosnippet>980</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#981 id=981 data-nosnippet>981</a>    <span class="kw">use </span><span class="kw">crate</span>::tile_scheduler::TileScheduler;
-<a href=#982 id=982 data-nosnippet>982</a>    <span class="kw">use </span><span class="kw">crate</span>::tile_texture_pool::TileTexturePool;
-<a href=#983 id=983 data-nosnippet>983</a>    <span class="kw">use </span><span class="kw">crate</span>::vector_style::vector_tile_style_from_json;
-<a href=#984 id=984 data-nosnippet>984</a>    <span class="kw">use </span>async_trait::async_trait;
-<a href=#985 id=985 data-nosnippet>985</a>    <span class="kw">use </span>geospatial_traits::VectorTileSourceDescriptor;
-<a href=#986 id=986 data-nosnippet>986</a>    <span class="kw">use </span>geospatial_types::VectorTileData;
-<a href=#987 id=987 data-nosnippet>987</a>    <span class="kw">use </span>std::sync::Mutex;
-<a href=#988 id=988 data-nosnippet>988</a>
-<a href=#989 id=989 data-nosnippet>989</a>    <span class="doccomment">/// The committed OpenMapTiles z14 fixture: its water polygons and
-<a href=#990 id=990 data-nosnippet>990</a>    /// transportation_name lines let one source serve each half of the test
-<a href=#991 id=991 data-nosnippet>991</a>    /// style.
-<a href=#992 id=992 data-nosnippet>992</a>    </span><span class="kw">const </span>FIXTURE_TILE_BYTES: <span class="kw-2">&amp;</span>[u8] =
-<a href=#993 id=993 data-nosnippet>993</a>        <span class="macro">include_bytes!</span>(<span class="string">"../../../fixtures/openfreemap/openmaptiles_tile_z14_x2661_y6286.pbf"</span>);
-<a href=#994 id=994 data-nosnippet>994</a>    <span class="doccomment">/// The fixture tile's address.
-<a href=#995 id=995 data-nosnippet>995</a>    </span><span class="kw">const </span>FIXTURE_TILE_KEY: TileKey = TileKey {
-<a href=#996 id=996 data-nosnippet>996</a>        tile_x: <span class="number">2661</span>,
-<a href=#997 id=997 data-nosnippet>997</a>        tile_y: <span class="number">6286</span>,
-<a href=#998 id=998 data-nosnippet>998</a>        zoom_level: <span class="number">14</span>,
-<a href=#999 id=999 data-nosnippet>999</a>    };
-<a href=#1000 id=1000 data-nosnippet>1000</a>
-<a href=#1001 id=1001 data-nosnippet>1001</a>    <span class="doccomment">/// A vector provider serving the committed fixture and recording requests.
-<a href=#1002 id=1002 data-nosnippet>1002</a>    </span><span class="kw">struct </span>RecordingVectorProvider {
-<a href=#1003 id=1003 data-nosnippet>1003</a>        descriptor_source_name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#1004 id=1004 data-nosnippet>1004</a>        attribution_text: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#1005 id=1005 data-nosnippet>1005</a>        requested_tiles: Mutex&lt;Vec&lt;(u32, u32, u8)&gt;&gt;,
-<a href=#1006 id=1006 data-nosnippet>1006</a>    }
-<a href=#1007 id=1007 data-nosnippet>1007</a>
-<a href=#1008 id=1008 data-nosnippet>1008</a>    <span class="kw">impl </span>RecordingVectorProvider {
-<a href=#1009 id=1009 data-nosnippet>1009</a>        <span class="kw">fn </span>new(descriptor_source_name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, attribution_text: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) -&gt; Arc&lt;<span class="self">Self</span>&gt; {
-<a href=#1010 id=1010 data-nosnippet>1010</a>            Arc::new(<span class="self">Self </span>{
-<a href=#1011 id=1011 data-nosnippet>1011</a>                descriptor_source_name,
-<a href=#1012 id=1012 data-nosnippet>1012</a>                attribution_text,
-<a href=#1013 id=1013 data-nosnippet>1013</a>                requested_tiles: Mutex::new(Vec::new()),
-<a href=#1014 id=1014 data-nosnippet>1014</a>            })
-<a href=#1015 id=1015 data-nosnippet>1015</a>        }
-<a href=#1016 id=1016 data-nosnippet>1016</a>
-<a href=#1017 id=1017 data-nosnippet>1017</a>        <span class="kw">fn </span>requested_tiles(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;(u32, u32, u8)&gt; {
-<a href=#1018 id=1018 data-nosnippet>1018</a>            <span class="self">self</span>.requested_tiles
-<a href=#1019 id=1019 data-nosnippet>1019</a>                .lock()
-<a href=#1020 id=1020 data-nosnippet>1020</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
-<a href=#1021 id=1021 data-nosnippet>1021</a>                .clone()
-<a href=#1022 id=1022 data-nosnippet>1022</a>        }
-<a href=#1023 id=1023 data-nosnippet>1023</a>    }
-<a href=#1024 id=1024 data-nosnippet>1024</a>
-<a href=#1025 id=1025 data-nosnippet>1025</a>    <span class="attr">#[async_trait]
-<a href=#1026 id=1026 data-nosnippet>1026</a>    </span><span class="kw">impl </span>VectorTileProvider <span class="kw">for </span>RecordingVectorProvider {
-<a href=#1027 id=1027 data-nosnippet>1027</a>        <span class="kw">fn </span>source_descriptor(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; VectorTileSourceDescriptor {
-<a href=#1028 id=1028 data-nosnippet>1028</a>            VectorTileSourceDescriptor {
-<a href=#1029 id=1029 data-nosnippet>1029</a>                source_name: <span class="self">self</span>.descriptor_source_name.to_string(),
-<a href=#1030 id=1030 data-nosnippet>1030</a>                attribution_text: <span class="self">self</span>.attribution_text.to_string(),
-<a href=#1031 id=1031 data-nosnippet>1031</a>                minimum_zoom_level: <span class="number">0</span>,
-<a href=#1032 id=1032 data-nosnippet>1032</a>                maximum_zoom_level: <span class="number">14</span>,
-<a href=#1033 id=1033 data-nosnippet>1033</a>                style_hints: Vec::new(),
-<a href=#1034 id=1034 data-nosnippet>1034</a>            }
-<a href=#1035 id=1035 data-nosnippet>1035</a>        }
-<a href=#1036 id=1036 data-nosnippet>1036</a>
-<a href=#1037 id=1037 data-nosnippet>1037</a>        <span class="kw">async fn </span>fetch_vector_tile(
-<a href=#1038 id=1038 data-nosnippet>1038</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#1039 id=1039 data-nosnippet>1039</a>            tile_x: u32,
-<a href=#1040 id=1040 data-nosnippet>1040</a>            tile_y: u32,
-<a href=#1041 id=1041 data-nosnippet>1041</a>            zoom_level: u8,
-<a href=#1042 id=1042 data-nosnippet>1042</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;VectorTileData, SDKError&gt; {
-<a href=#1043 id=1043 data-nosnippet>1043</a>            <span class="self">self</span>.requested_tiles
-<a href=#1044 id=1044 data-nosnippet>1044</a>                .lock()
-<a href=#1045 id=1045 data-nosnippet>1045</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
-<a href=#1046 id=1046 data-nosnippet>1046</a>                .push((tile_x, tile_y, zoom_level));
-<a href=#1047 id=1047 data-nosnippet>1047</a>            VectorTileData::from_wire_bytes(tile_x, tile_y, zoom_level, FIXTURE_TILE_BYTES.to_vec())
-<a href=#1048 id=1048 data-nosnippet>1048</a>        }
-<a href=#1049 id=1049 data-nosnippet>1049</a>    }
-<a href=#1050 id=1050 data-nosnippet>1050</a>
-<a href=#1051 id=1051 data-nosnippet>1051</a>    <span class="doccomment">/// A raster provider recording requests and returning opaque bytes; the
-<a href=#1052 id=1052 data-nosnippet>1052</a>    /// scheduler never decodes them, so routing is what the test observes.
-<a href=#1053 id=1053 data-nosnippet>1053</a>    </span><span class="kw">struct </span>RecordingRasterProvider {
-<a href=#1054 id=1054 data-nosnippet>1054</a>        requested_tiles: Mutex&lt;Vec&lt;(u32, u32, u8)&gt;&gt;,
-<a href=#1055 id=1055 data-nosnippet>1055</a>    }
-<a href=#1056 id=1056 data-nosnippet>1056</a>
-<a href=#1057 id=1057 data-nosnippet>1057</a>    <span class="kw">impl </span>RecordingRasterProvider {
-<a href=#1058 id=1058 data-nosnippet>1058</a>        <span class="kw">fn </span>new() -&gt; Arc&lt;<span class="self">Self</span>&gt; {
-<a href=#1059 id=1059 data-nosnippet>1059</a>            Arc::new(<span class="self">Self </span>{
-<a href=#1060 id=1060 data-nosnippet>1060</a>                requested_tiles: Mutex::new(Vec::new()),
-<a href=#1061 id=1061 data-nosnippet>1061</a>            })
-<a href=#1062 id=1062 data-nosnippet>1062</a>        }
-<a href=#1063 id=1063 data-nosnippet>1063</a>
-<a href=#1064 id=1064 data-nosnippet>1064</a>        <span class="kw">fn </span>fetch_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
-<a href=#1065 id=1065 data-nosnippet>1065</a>            <span class="self">self</span>.requested_tiles
-<a href=#1066 id=1066 data-nosnippet>1066</a>                .lock()
-<a href=#1067 id=1067 data-nosnippet>1067</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
-<a href=#1068 id=1068 data-nosnippet>1068</a>                .len()
-<a href=#1069 id=1069 data-nosnippet>1069</a>        }
-<a href=#1070 id=1070 data-nosnippet>1070</a>    }
-<a href=#1071 id=1071 data-nosnippet>1071</a>
-<a href=#1072 id=1072 data-nosnippet>1072</a>    <span class="attr">#[async_trait]
-<a href=#1073 id=1073 data-nosnippet>1073</a>    </span><span class="kw">impl </span>RasterTileProvider <span class="kw">for </span>RecordingRasterProvider {
-<a href=#1074 id=1074 data-nosnippet>1074</a>        <span class="kw">async fn </span>fetch_raster_tile(
-<a href=#1075 id=1075 data-nosnippet>1075</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#1076 id=1076 data-nosnippet>1076</a>            tile_x: u32,
-<a href=#1077 id=1077 data-nosnippet>1077</a>            tile_y: u32,
-<a href=#1078 id=1078 data-nosnippet>1078</a>            zoom_level: u8,
-<a href=#1079 id=1079 data-nosnippet>1079</a>            image_format: RasterImageFormat,
-<a href=#1080 id=1080 data-nosnippet>1080</a>            tile_resolution: RasterTileResolution,
-<a href=#1081 id=1081 data-nosnippet>1081</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;RasterTileData, SDKError&gt; {
-<a href=#1082 id=1082 data-nosnippet>1082</a>            <span class="self">self</span>.requested_tiles
-<a href=#1083 id=1083 data-nosnippet>1083</a>                .lock()
-<a href=#1084 id=1084 data-nosnippet>1084</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
-<a href=#1085 id=1085 data-nosnippet>1085</a>                .push((tile_x, tile_y, zoom_level));
-<a href=#1086 id=1086 data-nosnippet>1086</a>            <span class="prelude-val">Ok</span>(RasterTileData {
-<a href=#1087 id=1087 data-nosnippet>1087</a>                tile_x,
-<a href=#1088 id=1088 data-nosnippet>1088</a>                tile_y,
-<a href=#1089 id=1089 data-nosnippet>1089</a>                zoom_level,
-<a href=#1090 id=1090 data-nosnippet>1090</a>                image_format,
-<a href=#1091 id=1091 data-nosnippet>1091</a>                tile_resolution,
-<a href=#1092 id=1092 data-nosnippet>1092</a>                image_bytes: <span class="macro">vec!</span>[<span class="number">0x89</span>, <span class="string">b'P'</span>, <span class="string">b'N'</span>, <span class="string">b'G'</span>],
-<a href=#1093 id=1093 data-nosnippet>1093</a>            })
-<a href=#1094 id=1094 data-nosnippet>1094</a>        }
-<a href=#1095 id=1095 data-nosnippet>1095</a>    }
-<a href=#1096 id=1096 data-nosnippet>1096</a>
-<a href=#1097 id=1097 data-nosnippet>1097</a>    <span class="doccomment">/// A two-source style: each layer reads a different source-layer from its
-<a href=#1098 id=1098 data-nosnippet>1098</a>    /// own source.
-<a href=#1099 id=1099 data-nosnippet>1099</a>    </span><span class="kw">const </span>TWO_SOURCE_STYLE_JSON: <span class="kw-2">&amp;</span>str = <span class="string">r##"{
-<a href=#1100 id=1100 data-nosnippet>1100</a>        "version": 8,
-<a href=#1101 id=1101 data-nosnippet>1101</a>        "sources": {
-<a href=#1102 id=1102 data-nosnippet>1102</a>            "west": { "type": "vector" },
-<a href=#1103 id=1103 data-nosnippet>1103</a>            "east": { "type": "vector" }
-<a href=#1104 id=1104 data-nosnippet>1104</a>        },
-<a href=#1105 id=1105 data-nosnippet>1105</a>        "layers": [
-<a href=#1106 id=1106 data-nosnippet>1106</a>            {
-<a href=#1107 id=1107 data-nosnippet>1107</a>                "id": "water",
-<a href=#1108 id=1108 data-nosnippet>1108</a>                "type": "fill",
-<a href=#1109 id=1109 data-nosnippet>1109</a>                "source": "west",
-<a href=#1110 id=1110 data-nosnippet>1110</a>                "source-layer": "water",
-<a href=#1111 id=1111 data-nosnippet>1111</a>                "paint": { "fill-color": "#0000ff" }
-<a href=#1112 id=1112 data-nosnippet>1112</a>            },
-<a href=#1113 id=1113 data-nosnippet>1113</a>            {
-<a href=#1114 id=1114 data-nosnippet>1114</a>                "id": "roads",
-<a href=#1115 id=1115 data-nosnippet>1115</a>                "type": "line",
-<a href=#1116 id=1116 data-nosnippet>1116</a>                "source": "east",
-<a href=#1117 id=1117 data-nosnippet>1117</a>                "source-layer": "transportation_name",
-<a href=#1118 id=1118 data-nosnippet>1118</a>                "paint": { "line-color": "#ff0000", "line-width": 2 }
-<a href=#1119 id=1119 data-nosnippet>1119</a>            }
-<a href=#1120 id=1120 data-nosnippet>1120</a>        ]
-<a href=#1121 id=1121 data-nosnippet>1121</a>    }"##</span>;
-<a href=#1122 id=1122 data-nosnippet>1122</a>
-<a href=#1123 id=1123 data-nosnippet>1123</a>    <span class="attr">#[tokio::test]
-<a href=#1124 id=1124 data-nosnippet>1124</a>    </span><span class="kw">async fn </span>two_vector_sources_render_into_one_frame_in_global_layer_order() {
-<a href=#1125 id=1125 data-nosnippet>1125</a>        <span class="kw">let </span>style = vector_tile_style_from_json(TWO_SOURCE_STYLE_JSON).expect(<span class="string">"the style compiles"</span>);
-<a href=#1126 id=1126 data-nosnippet>1126</a>        <span class="kw">let </span>west_provider = RecordingVectorProvider::new(<span class="string">"fixture-west"</span>, <span class="string">"West data"</span>);
-<a href=#1127 id=1127 data-nosnippet>1127</a>        <span class="kw">let </span>east_provider = RecordingVectorProvider::new(<span class="string">"fixture-east"</span>, <span class="string">"East data"</span>);
-<a href=#1128 id=1128 data-nosnippet>1128</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new()
-<a href=#1129 id=1129 data-nosnippet>1129</a>            .with_vector_source(VectorSourceBinding::new(
-<a href=#1130 id=1130 data-nosnippet>1130</a>                <span class="string">"west"</span>,
-<a href=#1131 id=1131 data-nosnippet>1131</a>                <span class="string">"fixture-west"</span>,
-<a href=#1132 id=1132 data-nosnippet>1132</a>                Arc::clone(<span class="kw-2">&amp;</span>west_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
-<a href=#1133 id=1133 data-nosnippet>1133</a>            ))
-<a href=#1134 id=1134 data-nosnippet>1134</a>            .with_vector_source(VectorSourceBinding::new(
-<a href=#1135 id=1135 data-nosnippet>1135</a>                <span class="string">"east"</span>,
-<a href=#1136 id=1136 data-nosnippet>1136</a>                <span class="string">"fixture-east"</span>,
-<a href=#1137 id=1137 data-nosnippet>1137</a>                Arc::clone(<span class="kw-2">&amp;</span>east_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
-<a href=#1138 id=1138 data-nosnippet>1138</a>            ));
-<a href=#1139 id=1139 data-nosnippet>1139</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
-<a href=#1140 id=1140 data-nosnippet>1140</a>        <span class="macro">assert!</span>(bound.diagnostics.is_empty(), <span class="string">"{:?}"</span>, bound.diagnostics);
-<a href=#1141 id=1141 data-nosnippet>1141</a>        <span class="kw">let </span>frame = resolve_multi_source_vector_frame(<span class="kw-2">&amp;</span>bound, <span class="kw-2">&amp;</span>[FIXTURE_TILE_KEY], <span class="number">14.0</span>).<span class="kw">await</span>;
-<a href=#1142 id=1142 data-nosnippet>1142</a>        <span class="macro">assert_eq!</span>(frame.drawn_source_tile_count, <span class="number">2</span>);
-<a href=#1143 id=1143 data-nosnippet>1143</a>        <span class="macro">assert_eq!</span>(frame.failed_source_tile_count, <span class="number">0</span>);
-<a href=#1144 id=1144 data-nosnippet>1144</a>        <span class="macro">assert_eq!</span>(west_provider.requested_tiles(), [(<span class="number">2661</span>, <span class="number">6286</span>, <span class="number">14</span>)]);
-<a href=#1145 id=1145 data-nosnippet>1145</a>        <span class="macro">assert_eq!</span>(east_provider.requested_tiles(), [(<span class="number">2661</span>, <span class="number">6286</span>, <span class="number">14</span>)]);
-<a href=#1146 id=1146 data-nosnippet>1146</a>        <span class="macro">assert!</span>(
-<a href=#1147 id=1147 data-nosnippet>1147</a>            frame
-<a href=#1148 id=1148 data-nosnippet>1148</a>                .overlays
-<a href=#1149 id=1149 data-nosnippet>1149</a>                .iter()
-<a href=#1150 id=1150 data-nosnippet>1150</a>                .any(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::FilledPolygon(<span class="kw">_</span>))),
-<a href=#1151 id=1151 data-nosnippet>1151</a>            <span class="string">"the water source contributes a fill"
-<a href=#1152 id=1152 data-nosnippet>1152</a>        </span>);
-<a href=#1153 id=1153 data-nosnippet>1153</a>        <span class="macro">assert!</span>(
-<a href=#1154 id=1154 data-nosnippet>1154</a>            frame
-<a href=#1155 id=1155 data-nosnippet>1155</a>                .overlays
-<a href=#1156 id=1156 data-nosnippet>1156</a>                .iter()
-<a href=#1157 id=1157 data-nosnippet>1157</a>                .any(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::RoutePolyline(<span class="kw">_</span>))),
-<a href=#1158 id=1158 data-nosnippet>1158</a>            <span class="string">"the road source contributes a line"
-<a href=#1159 id=1159 data-nosnippet>1159</a>        </span>);
-<a href=#1160 id=1160 data-nosnippet>1160</a>        <span class="comment">// Global layer order: every water fill paints before every road line.
-<a href=#1161 id=1161 data-nosnippet>1161</a>        </span><span class="kw">let </span>last_fill_index = frame
-<a href=#1162 id=1162 data-nosnippet>1162</a>            .overlays
-<a href=#1163 id=1163 data-nosnippet>1163</a>            .iter()
-<a href=#1164 id=1164 data-nosnippet>1164</a>            .rposition(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::FilledPolygon(<span class="kw">_</span>)))
-<a href=#1165 id=1165 data-nosnippet>1165</a>            .expect(<span class="string">"a fill exists"</span>);
-<a href=#1166 id=1166 data-nosnippet>1166</a>        <span class="kw">let </span>first_line_index = frame
-<a href=#1167 id=1167 data-nosnippet>1167</a>            .overlays
-<a href=#1168 id=1168 data-nosnippet>1168</a>            .iter()
-<a href=#1169 id=1169 data-nosnippet>1169</a>            .position(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::RoutePolyline(<span class="kw">_</span>)))
-<a href=#1170 id=1170 data-nosnippet>1170</a>            .expect(<span class="string">"a line exists"</span>);
-<a href=#1171 id=1171 data-nosnippet>1171</a>        <span class="macro">assert!</span>(last_fill_index &lt; first_line_index);
-<a href=#1172 id=1172 data-nosnippet>1172</a>        <span class="macro">assert_eq!</span>(frame.attribution_text, <span class="string">"East data — West data"</span>);
-<a href=#1173 id=1173 data-nosnippet>1173</a>    }
-<a href=#1174 id=1174 data-nosnippet>1174</a>
-<a href=#1175 id=1175 data-nosnippet>1175</a>    <span class="attr">#[test]
-<a href=#1176 id=1176 data-nosnippet>1176</a>    </span><span class="kw">fn </span>an_unbound_source_is_a_diagnostic_and_the_rest_still_binds() {
-<a href=#1177 id=1177 data-nosnippet>1177</a>        <span class="kw">let </span>style = vector_tile_style_from_json(TWO_SOURCE_STYLE_JSON).expect(<span class="string">"the style compiles"</span>);
-<a href=#1178 id=1178 data-nosnippet>1178</a>        <span class="kw">let </span>west_provider = RecordingVectorProvider::new(<span class="string">"fixture-west"</span>, <span class="string">"West data"</span>);
-<a href=#1179 id=1179 data-nosnippet>1179</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new().with_vector_source(VectorSourceBinding::new(
-<a href=#1180 id=1180 data-nosnippet>1180</a>            <span class="string">"west"</span>,
-<a href=#1181 id=1181 data-nosnippet>1181</a>            <span class="string">"fixture-west"</span>,
-<a href=#1182 id=1182 data-nosnippet>1182</a>            Arc::clone(<span class="kw-2">&amp;</span>west_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
-<a href=#1183 id=1183 data-nosnippet>1183</a>        ));
-<a href=#1184 id=1184 data-nosnippet>1184</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
-<a href=#1185 id=1185 data-nosnippet>1185</a>        <span class="macro">assert!</span>(bound.vector_sources.contains_key(<span class="string">"west"</span>));
-<a href=#1186 id=1186 data-nosnippet>1186</a>        <span class="macro">assert!</span>(!bound.vector_sources.contains_key(<span class="string">"east"</span>));
-<a href=#1187 id=1187 data-nosnippet>1187</a>        <span class="macro">assert_eq!</span>(bound.diagnostics.len(), <span class="number">1</span>);
-<a href=#1188 id=1188 data-nosnippet>1188</a>        <span class="macro">assert_eq!</span>(bound.diagnostics[<span class="number">0</span>].source_id, <span class="string">"east"</span>);
-<a href=#1189 id=1189 data-nosnippet>1189</a>        <span class="macro">assert!</span>(bound.diagnostics[<span class="number">0</span>].detail.contains(<span class="string">"no provider binding"</span>));
-<a href=#1190 id=1190 data-nosnippet>1190</a>    }
-<a href=#1191 id=1191 data-nosnippet>1191</a>
-<a href=#1192 id=1192 data-nosnippet>1192</a>    <span class="attr">#[tokio::test]
-<a href=#1193 id=1193 data-nosnippet>1193</a>    </span><span class="kw">async fn </span>the_tilejson_zoom_span_scheme_and_bounds_shape_the_fetch() {
-<a href=#1194 id=1194 data-nosnippet>1194</a>        <span class="kw">let </span>style = vector_tile_style_from_json(
-<a href=#1195 id=1195 data-nosnippet>1195</a>            <span class="string">r#"{
-<a href=#1196 id=1196 data-nosnippet>1196</a>                "version": 8,
-<a href=#1197 id=1197 data-nosnippet>1197</a>                "sources": {
-<a href=#1198 id=1198 data-nosnippet>1198</a>                    "base": {
-<a href=#1199 id=1199 data-nosnippet>1199</a>                        "type": "vector",
-<a href=#1200 id=1200 data-nosnippet>1200</a>                        "minzoom": 5,
-<a href=#1201 id=1201 data-nosnippet>1201</a>                        "maxzoom": 6,
-<a href=#1202 id=1202 data-nosnippet>1202</a>                        "scheme": "tms",
-<a href=#1203 id=1203 data-nosnippet>1203</a>                        "bounds": [-180.0, -85.0, 180.0, 85.0]
-<a href=#1204 id=1204 data-nosnippet>1204</a>                    }
-<a href=#1205 id=1205 data-nosnippet>1205</a>                },
-<a href=#1206 id=1206 data-nosnippet>1206</a>                "layers": [{ "id": "roads", "type": "line", "source": "base", "source-layer": "transportation_name" }]
-<a href=#1207 id=1207 data-nosnippet>1207</a>            }"#</span>,
-<a href=#1208 id=1208 data-nosnippet>1208</a>        )
-<a href=#1209 id=1209 data-nosnippet>1209</a>        .expect(<span class="string">"the style compiles"</span>);
-<a href=#1210 id=1210 data-nosnippet>1210</a>        <span class="kw">let </span>provider = RecordingVectorProvider::new(<span class="string">"fixture"</span>, <span class="string">"Fixture data"</span>);
-<a href=#1211 id=1211 data-nosnippet>1211</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new().with_vector_source(VectorSourceBinding::new(
-<a href=#1212 id=1212 data-nosnippet>1212</a>            <span class="string">"base"</span>,
-<a href=#1213 id=1213 data-nosnippet>1213</a>            <span class="string">"fixture"</span>,
-<a href=#1214 id=1214 data-nosnippet>1214</a>            Arc::clone(<span class="kw-2">&amp;</span>provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
-<a href=#1215 id=1215 data-nosnippet>1215</a>        ));
-<a href=#1216 id=1216 data-nosnippet>1216</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
-<a href=#1217 id=1217 data-nosnippet>1217</a>        <span class="kw">let </span>source = bound.vector_sources.get(<span class="string">"base"</span>).expect(<span class="string">"the source binds"</span>);
-<a href=#1218 id=1218 data-nosnippet>1218</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">3</span>), <span class="number">5</span>);
-<a href=#1219 id=1219 data-nosnippet>1219</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">5</span>), <span class="number">5</span>);
-<a href=#1220 id=1220 data-nosnippet>1220</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">6</span>), <span class="number">6</span>);
-<a href=#1221 id=1221 data-nosnippet>1221</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">9</span>), <span class="number">6</span>);
-<a href=#1222 id=1222 data-nosnippet>1222</a>        <span class="macro">assert_eq!</span>(source.policy.scheme, TileScheme::Tms);
-<a href=#1223 id=1223 data-nosnippet>1223</a>
-<a href=#1224 id=1224 data-nosnippet>1224</a>        <span class="kw">let </span>requested_tile_key = TileKey::new(<span class="number">1</span>, <span class="number">2</span>, <span class="number">5</span>).expect(<span class="string">"the tile address is valid"</span>);
-<a href=#1225 id=1225 data-nosnippet>1225</a>        source
-<a href=#1226 id=1226 data-nosnippet>1226</a>            .fetch_tile(requested_tile_key)
-<a href=#1227 id=1227 data-nosnippet>1227</a>            .<span class="kw">await
-<a href=#1228 id=1228 data-nosnippet>1228</a>            </span>.expect(<span class="string">"the fixture decodes"</span>)
-<a href=#1229 id=1229 data-nosnippet>1229</a>            .expect(<span class="string">"the tile is inside the policy"</span>);
-<a href=#1230 id=1230 data-nosnippet>1230</a>        <span class="comment">// z5 has 32 rows, so XYZ row 2 becomes TMS row 29.
-<a href=#1231 id=1231 data-nosnippet>1231</a>        </span><span class="macro">assert_eq!</span>(provider.requested_tiles(), [(<span class="number">1</span>, <span class="number">29</span>, <span class="number">5</span>)]);
-<a href=#1232 id=1232 data-nosnippet>1232</a>
-<a href=#1233 id=1233 data-nosnippet>1233</a>        <span class="comment">// Outside the declared zoom span no request is made.
-<a href=#1234 id=1234 data-nosnippet>1234</a>        </span><span class="macro">assert!</span>(
-<a href=#1235 id=1235 data-nosnippet>1235</a>            source
-<a href=#1236 id=1236 data-nosnippet>1236</a>                .fetch_tile(TileKey::new(<span class="number">1</span>, <span class="number">2</span>, <span class="number">7</span>).expect(<span class="string">"valid"</span>))
-<a href=#1237 id=1237 data-nosnippet>1237</a>                .<span class="kw">await
-<a href=#1238 id=1238 data-nosnippet>1238</a>                </span>.expect(<span class="string">"no request"</span>)
-<a href=#1239 id=1239 data-nosnippet>1239</a>                .is_none()
-<a href=#1240 id=1240 data-nosnippet>1240</a>        );
-<a href=#1241 id=1241 data-nosnippet>1241</a>        <span class="macro">assert_eq!</span>(provider.requested_tiles().len(), <span class="number">1</span>);
-<a href=#1242 id=1242 data-nosnippet>1242</a>
-<a href=#1243 id=1243 data-nosnippet>1243</a>        <span class="comment">// Outside the declared bounds no request is made either.
-<a href=#1244 id=1244 data-nosnippet>1244</a>        </span><span class="kw">let </span>bounded_style = vector_tile_style_from_json(
-<a href=#1245 id=1245 data-nosnippet>1245</a>            <span class="string">r#"{
-<a href=#1246 id=1246 data-nosnippet>1246</a>                "version": 8,
-<a href=#1247 id=1247 data-nosnippet>1247</a>                "sources": {
-<a href=#1248 id=1248 data-nosnippet>1248</a>                    "base": { "type": "vector", "bounds": [0.0, 0.0, 1.0, 1.0] }
-<a href=#1249 id=1249 data-nosnippet>1249</a>                },
-<a href=#1250 id=1250 data-nosnippet>1250</a>                "layers": [{ "id": "roads", "type": "line", "source": "base", "source-layer": "transportation_name" }]
-<a href=#1251 id=1251 data-nosnippet>1251</a>            }"#</span>,
-<a href=#1252 id=1252 data-nosnippet>1252</a>        )
-<a href=#1253 id=1253 data-nosnippet>1253</a>        .expect(<span class="string">"the bounded style compiles"</span>);
-<a href=#1254 id=1254 data-nosnippet>1254</a>        <span class="kw">let </span>bounded_bindings =
-<a href=#1255 id=1255 data-nosnippet>1255</a>            StyleSourceBindings::new().with_vector_source(VectorSourceBinding::new(
-<a href=#1256 id=1256 data-nosnippet>1256</a>                <span class="string">"base"</span>,
-<a href=#1257 id=1257 data-nosnippet>1257</a>                <span class="string">"fixture"</span>,
-<a href=#1258 id=1258 data-nosnippet>1258</a>                Arc::clone(<span class="kw-2">&amp;</span>provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
-<a href=#1259 id=1259 data-nosnippet>1259</a>            ));
-<a href=#1260 id=1260 data-nosnippet>1260</a>        <span class="kw">let </span>bounded = bounded_bindings.bind_style(<span class="kw-2">&amp;</span>bounded_style);
-<a href=#1261 id=1261 data-nosnippet>1261</a>        <span class="kw">let </span>bounded_source = bounded
-<a href=#1262 id=1262 data-nosnippet>1262</a>            .vector_sources
-<a href=#1263 id=1263 data-nosnippet>1263</a>            .get(<span class="string">"base"</span>)
-<a href=#1264 id=1264 data-nosnippet>1264</a>            .expect(<span class="string">"the source binds"</span>);
-<a href=#1265 id=1265 data-nosnippet>1265</a>        <span class="macro">assert!</span>(
-<a href=#1266 id=1266 data-nosnippet>1266</a>            bounded_source
-<a href=#1267 id=1267 data-nosnippet>1267</a>                .fetch_tile(requested_tile_key)
-<a href=#1268 id=1268 data-nosnippet>1268</a>                .<span class="kw">await
-<a href=#1269 id=1269 data-nosnippet>1269</a>                </span>.expect(<span class="string">"no request"</span>)
-<a href=#1270 id=1270 data-nosnippet>1270</a>                .is_none()
-<a href=#1271 id=1271 data-nosnippet>1271</a>        );
-<a href=#1272 id=1272 data-nosnippet>1272</a>        <span class="macro">assert_eq!</span>(provider.requested_tiles().len(), <span class="number">1</span>);
-<a href=#1273 id=1273 data-nosnippet>1273</a>    }
-<a href=#1274 id=1274 data-nosnippet>1274</a>
-<a href=#1275 id=1275 data-nosnippet>1275</a>    <span class="attr">#[tokio::test]
-<a href=#1276 id=1276 data-nosnippet>1276</a>    </span><span class="kw">async fn </span>a_style_raster_layer_routes_to_the_raster_scheduler_not_the_vector_frame() {
-<a href=#1277 id=1277 data-nosnippet>1277</a>        <span class="kw">let </span>style = vector_tile_style_from_json(
-<a href=#1278 id=1278 data-nosnippet>1278</a>            <span class="string">r#"{
-<a href=#1279 id=1279 data-nosnippet>1279</a>                "version": 8,
-<a href=#1280 id=1280 data-nosnippet>1280</a>                "sources": {
-<a href=#1281 id=1281 data-nosnippet>1281</a>                    "imagery": { "type": "raster", "minzoom": 0, "maxzoom": 20 },
-<a href=#1282 id=1282 data-nosnippet>1282</a>                    "base": { "type": "vector" }
-<a href=#1283 id=1283 data-nosnippet>1283</a>                },
-<a href=#1284 id=1284 data-nosnippet>1284</a>                "layers": [
-<a href=#1285 id=1285 data-nosnippet>1285</a>                    { "id": "imagery", "type": "raster", "source": "imagery" },
-<a href=#1286 id=1286 data-nosnippet>1286</a>                    { "id": "water", "type": "fill", "source": "base", "source-layer": "water" }
-<a href=#1287 id=1287 data-nosnippet>1287</a>                ]
-<a href=#1288 id=1288 data-nosnippet>1288</a>            }"#</span>,
-<a href=#1289 id=1289 data-nosnippet>1289</a>        )
-<a href=#1290 id=1290 data-nosnippet>1290</a>        .expect(<span class="string">"the style compiles"</span>);
-<a href=#1291 id=1291 data-nosnippet>1291</a>        <span class="kw">let </span>raster_provider = RecordingRasterProvider::new();
-<a href=#1292 id=1292 data-nosnippet>1292</a>        <span class="kw">let </span>vector_provider = RecordingVectorProvider::new(<span class="string">"fixture"</span>, <span class="string">"Fixture data"</span>);
-<a href=#1293 id=1293 data-nosnippet>1293</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new()
-<a href=#1294 id=1294 data-nosnippet>1294</a>            .with_raster_source(RasterSourceBinding::new(
-<a href=#1295 id=1295 data-nosnippet>1295</a>                <span class="string">"imagery"</span>,
-<a href=#1296 id=1296 data-nosnippet>1296</a>                <span class="string">"fixture-raster"</span>,
-<a href=#1297 id=1297 data-nosnippet>1297</a>                Arc::clone(<span class="kw-2">&amp;</span>raster_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>RasterTileProvider&gt;,
-<a href=#1298 id=1298 data-nosnippet>1298</a>                RasterImageFormat::Png,
-<a href=#1299 id=1299 data-nosnippet>1299</a>                RasterTileResolution::Standard,
-<a href=#1300 id=1300 data-nosnippet>1300</a>            ))
-<a href=#1301 id=1301 data-nosnippet>1301</a>            .with_vector_source(VectorSourceBinding::new(
-<a href=#1302 id=1302 data-nosnippet>1302</a>                <span class="string">"base"</span>,
-<a href=#1303 id=1303 data-nosnippet>1303</a>                <span class="string">"fixture"</span>,
-<a href=#1304 id=1304 data-nosnippet>1304</a>                Arc::clone(<span class="kw-2">&amp;</span>vector_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
-<a href=#1305 id=1305 data-nosnippet>1305</a>            ));
-<a href=#1306 id=1306 data-nosnippet>1306</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
-<a href=#1307 id=1307 data-nosnippet>1307</a>        <span class="kw">let </span>requests = raster_layer_requests(<span class="kw-2">&amp;</span>bound, <span class="kw-2">&amp;</span>[FIXTURE_TILE_KEY], <span class="number">14.0</span>);
-<a href=#1308 id=1308 data-nosnippet>1308</a>        <span class="macro">assert_eq!</span>(requests.len(), <span class="number">1</span>);
-<a href=#1309 id=1309 data-nosnippet>1309</a>        <span class="macro">assert_eq!</span>(requests[<span class="number">0</span>].layer_id, <span class="string">"imagery"</span>);
-<a href=#1310 id=1310 data-nosnippet>1310</a>        <span class="macro">assert_eq!</span>(requests[<span class="number">0</span>].source_id, <span class="string">"imagery"</span>);
-<a href=#1311 id=1311 data-nosnippet>1311</a>        <span class="macro">assert_eq!</span>(requests[<span class="number">0</span>].tile_keys, [FIXTURE_TILE_KEY]);
-<a href=#1312 id=1312 data-nosnippet>1312</a>
-<a href=#1313 id=1313 data-nosnippet>1313</a>        <span class="kw">let </span>raster_binding = Arc::clone(
-<a href=#1314 id=1314 data-nosnippet>1314</a>            bound
-<a href=#1315 id=1315 data-nosnippet>1315</a>                .raster_sources
-<a href=#1316 id=1316 data-nosnippet>1316</a>                .get(<span class="string">"imagery"</span>)
-<a href=#1317 id=1317 data-nosnippet>1317</a>                .expect(<span class="string">"the raster source binds"</span>),
-<a href=#1318 id=1318 data-nosnippet>1318</a>        );
-<a href=#1319 id=1319 data-nosnippet>1319</a>        <span class="kw">let </span>raster_source: Arc&lt;<span class="kw">dyn </span>RasterTileProvider&gt; = raster_binding;
-<a href=#1320 id=1320 data-nosnippet>1320</a>        <span class="kw">let </span><span class="kw-2">mut </span>scheduler = TileScheduler::new(
-<a href=#1321 id=1321 data-nosnippet>1321</a>            raster_source,
-<a href=#1322 id=1322 data-nosnippet>1322</a>            TileTexturePool::new(<span class="number">0</span>),
-<a href=#1323 id=1323 data-nosnippet>1323</a>            RasterImageFormat::Png,
-<a href=#1324 id=1324 data-nosnippet>1324</a>            RasterTileResolution::Standard,
-<a href=#1325 id=1325 data-nosnippet>1325</a>            <span class="number">4</span>,
-<a href=#1326 id=1326 data-nosnippet>1326</a>        );
-<a href=#1327 id=1327 data-nosnippet>1327</a>        scheduler.prepare_frame(<span class="kw-2">&amp;</span>requests[<span class="number">0</span>].tile_keys).<span class="kw">await</span>;
-<a href=#1328 id=1328 data-nosnippet>1328</a>        <span class="macro">assert_eq!</span>(raster_provider.fetch_count(), <span class="number">1</span>);
-<a href=#1329 id=1329 data-nosnippet>1329</a>        <span class="macro">assert!</span>(vector_provider.requested_tiles().is_empty());
-<a href=#1330 id=1330 data-nosnippet>1330</a>    }
-<a href=#1331 id=1331 data-nosnippet>1331</a>
-<a href=#1332 id=1332 data-nosnippet>1332</a>    <span class="attr">#[test]
-<a href=#1333 id=1333 data-nosnippet>1333</a>    </span><span class="kw">fn </span>flipped_tile_rows_and_bounds_use_the_web_mercator_grid() {
-<a href=#1334 id=1334 data-nosnippet>1334</a>        <span class="macro">assert_eq!</span>(flipped_tile_row(<span class="number">0</span>, <span class="number">0</span>), <span class="number">0</span>);
-<a href=#1335 id=1335 data-nosnippet>1335</a>        <span class="macro">assert_eq!</span>(flipped_tile_row(<span class="number">0</span>, <span class="number">1</span>), <span class="number">1</span>);
-<a href=#1336 id=1336 data-nosnippet>1336</a>        <span class="macro">assert_eq!</span>(flipped_tile_row(<span class="number">2</span>, <span class="number">5</span>), <span class="number">29</span>);
-<a href=#1337 id=1337 data-nosnippet>1337</a>        <span class="kw">let </span>bounds = tile_geographic_bounds(TileKey::new(<span class="number">0</span>, <span class="number">0</span>, <span class="number">1</span>).expect(<span class="string">"valid"</span>));
-<a href=#1338 id=1338 data-nosnippet>1338</a>        <span class="kw">let </span>[west, south, east, north] = bounds;
-<a href=#1339 id=1339 data-nosnippet>1339</a>        <span class="macro">assert!</span>((west - -<span class="number">180.0</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#1340 id=1340 data-nosnippet>1340</a>        <span class="macro">assert!</span>((east - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#1341 id=1341 data-nosnippet>1341</a>        <span class="macro">assert!</span>(north &gt; south);
-<a href=#1342 id=1342 data-nosnippet>1342</a>        <span class="macro">assert!</span>((north - <span class="number">85.051_128_779_806_59</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#1343 id=1343 data-nosnippet>1343</a>        <span class="macro">assert!</span>((south - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
-<a href=#1344 id=1344 data-nosnippet>1344</a>    }
-<a href=#1345 id=1345 data-nosnippet>1345</a>}
+<a href=#766 id=766 data-nosnippet>766</a>    /// source's layer 1, as shared per-layer runs. Each run is one compiled
+<a href=#767 id=767 data-nosnippet>767</a>    /// layer's geometry for one source tile, so a consumer can paint the
+<a href=#768 id=768 data-nosnippet>768</a>    /// layers without copying them; flatten with
+<a href=#769 id=769 data-nosnippet>769</a>    /// [`SharedStyledLayers::materialize_flat_overlays`] when a contiguous
+<a href=#770 id=770 data-nosnippet>770</a>    /// owned list is needed.
+<a href=#771 id=771 data-nosnippet>771</a>    </span><span class="kw">pub </span>overlays: SharedStyledLayers,
+<a href=#772 id=772 data-nosnippet>772</a>    <span class="doccomment">/// The frame's label candidates, in layer order.
+<a href=#773 id=773 data-nosnippet>773</a>    </span><span class="kw">pub </span>label_candidates: Vec&lt;MapLabelCandidate&gt;,
+<a href=#774 id=774 data-nosnippet>774</a>    <span class="doccomment">/// How many source tiles contributed geometry.
+<a href=#775 id=775 data-nosnippet>775</a>    </span><span class="kw">pub </span>drawn_source_tile_count: usize,
+<a href=#776 id=776 data-nosnippet>776</a>    <span class="doccomment">/// How many source tiles failed to fetch or decode.
+<a href=#777 id=777 data-nosnippet>777</a>    </span><span class="kw">pub </span>failed_source_tile_count: usize,
+<a href=#778 id=778 data-nosnippet>778</a>    <span class="doccomment">/// The binding diagnostics the frame's style carried.
+<a href=#779 id=779 data-nosnippet>779</a>    </span><span class="kw">pub </span>diagnostics: Vec&lt;SourceBindingDiagnostic&gt;,
+<a href=#780 id=780 data-nosnippet>780</a>    <span class="doccomment">/// The attribution line the frame's sources require.
+<a href=#781 id=781 data-nosnippet>781</a>    </span><span class="kw">pub </span>attribution_text: String,
+<a href=#782 id=782 data-nosnippet>782</a>}
+<a href=#783 id=783 data-nosnippet>783</a>
+<a href=#784 id=784 data-nosnippet>784</a><span class="doccomment">/// Resolves one frame from several vector sources plus any GeoJSON sources.
+<a href=#785 id=785 data-nosnippet>785</a>///
+<a href=#786 id=786 data-nosnippet>786</a>/// Each vector source's visible tiles are fetched through its own provider,
+<a href=#787 id=787 data-nosnippet>787</a>/// with its TileJSON zoom clamp, scheme flip and bounds applied. Each layer is
+<a href=#788 id=788 data-nosnippet>788</a>/// then styled against the tile of the source it names, and the resulting
+<a href=#789 id=789 data-nosnippet>789</a>/// batches concatenate in global compiled layer order. Raster layers are
+<a href=#790 id=790 data-nosnippet>790</a>/// skipped: [`raster_layer_requests`] routes them to the raster scheduler.
+<a href=#791 id=791 data-nosnippet>791</a></span><span class="kw">pub async fn </span>resolve_multi_source_vector_frame(
+<a href=#792 id=792 data-nosnippet>792</a>    bound: <span class="kw-2">&amp;</span>BoundStyleSources,
+<a href=#793 id=793 data-nosnippet>793</a>    visible_tile_keys: <span class="kw-2">&amp;</span>[TileKey],
+<a href=#794 id=794 data-nosnippet>794</a>    style_zoom_level: f64,
+<a href=#795 id=795 data-nosnippet>795</a>) -&gt; MultiSourceVectorFrame {
+<a href=#796 id=796 data-nosnippet>796</a>    <span class="kw">let </span><span class="kw-2">mut </span>visible_keys = visible_tile_keys.to_vec();
+<a href=#797 id=797 data-nosnippet>797</a>    visible_keys.sort();
+<a href=#798 id=798 data-nosnippet>798</a>    visible_keys.dedup();
+<a href=#799 id=799 data-nosnippet>799</a>
+<a href=#800 id=800 data-nosnippet>800</a>    <span class="comment">// Fetch every vector source's admitted tiles concurrently. Each future
+<a href=#801 id=801 data-nosnippet>801</a>    // borrows its source and the visible list, so no lock spans an await.
+<a href=#802 id=802 data-nosnippet>802</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>fetch_futures = Vec::new();
+<a href=#803 id=803 data-nosnippet>803</a>    <span class="kw">for </span>source <span class="kw">in </span>bound.vector_sources.values() {
+<a href=#804 id=804 data-nosnippet>804</a>        <span class="kw">for </span>tile_key <span class="kw">in </span><span class="kw-2">&amp;</span>visible_keys {
+<a href=#805 id=805 data-nosnippet>805</a>            <span class="kw">let </span>source = Arc::clone(source);
+<a href=#806 id=806 data-nosnippet>806</a>            <span class="kw">let </span>tile_key = <span class="kw-2">*</span>tile_key;
+<a href=#807 id=807 data-nosnippet>807</a>            fetch_futures.push(<span class="kw">async move </span>{
+<a href=#808 id=808 data-nosnippet>808</a>                (
+<a href=#809 id=809 data-nosnippet>809</a>                    source.source_id.clone(),
+<a href=#810 id=810 data-nosnippet>810</a>                    tile_key,
+<a href=#811 id=811 data-nosnippet>811</a>                    source.fetch_tile(tile_key).<span class="kw">await</span>,
+<a href=#812 id=812 data-nosnippet>812</a>                )
+<a href=#813 id=813 data-nosnippet>813</a>            });
+<a href=#814 id=814 data-nosnippet>814</a>        }
+<a href=#815 id=815 data-nosnippet>815</a>    }
+<a href=#816 id=816 data-nosnippet>816</a>    <span class="kw">let </span><span class="kw-2">mut </span>source_tiles: BTreeMap&lt;(String, TileKey), Arc&lt;VectorTile&gt;&gt; = BTreeMap::new();
+<a href=#817 id=817 data-nosnippet>817</a>    <span class="kw">let </span><span class="kw-2">mut </span>frame = MultiSourceVectorFrame {
+<a href=#818 id=818 data-nosnippet>818</a>        diagnostics: bound.diagnostics.clone(),
+<a href=#819 id=819 data-nosnippet>819</a>        attribution_text: bound.attribution_text(),
+<a href=#820 id=820 data-nosnippet>820</a>        ..MultiSourceVectorFrame::default()
+<a href=#821 id=821 data-nosnippet>821</a>    };
+<a href=#822 id=822 data-nosnippet>822</a>    <span class="kw">for </span>(source_id, tile_key, fetched_tile) <span class="kw">in </span>join_all(fetch_futures).<span class="kw">await </span>{
+<a href=#823 id=823 data-nosnippet>823</a>        <span class="kw">match </span>fetched_tile {
+<a href=#824 id=824 data-nosnippet>824</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(tile)) =&gt; {
+<a href=#825 id=825 data-nosnippet>825</a>                frame.drawn_source_tile_count += <span class="number">1</span>;
+<a href=#826 id=826 data-nosnippet>826</a>                source_tiles.insert((source_id, tile_key), tile);
+<a href=#827 id=827 data-nosnippet>827</a>            }
+<a href=#828 id=828 data-nosnippet>828</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) =&gt; {}
+<a href=#829 id=829 data-nosnippet>829</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; frame.failed_source_tile_count += <span class="number">1</span>,
+<a href=#830 id=830 data-nosnippet>830</a>        }
+<a href=#831 id=831 data-nosnippet>831</a>    }
+<a href=#832 id=832 data-nosnippet>832</a>    <span class="comment">// A GeoJSON source tiles locally and deterministically, so it costs no
+<a href=#833 id=833 data-nosnippet>833</a>    // network and cannot fail the frame as a whole.
+<a href=#834 id=834 data-nosnippet>834</a>    </span><span class="kw">for </span>source <span class="kw">in </span>bound.geojson_sources.values() {
+<a href=#835 id=835 data-nosnippet>835</a>        <span class="kw">for </span>tile_key <span class="kw">in </span><span class="kw-2">&amp;</span>visible_keys {
+<a href=#836 id=836 data-nosnippet>836</a>            <span class="kw">match </span>source.tile(<span class="kw-2">*</span>tile_key) {
+<a href=#837 id=837 data-nosnippet>837</a>                <span class="prelude-val">Ok</span>(tile) =&gt; {
+<a href=#838 id=838 data-nosnippet>838</a>                    frame.drawn_source_tile_count += <span class="number">1</span>;
+<a href=#839 id=839 data-nosnippet>839</a>                    source_tiles.insert((source.source_id.clone(), <span class="kw-2">*</span>tile_key), Arc::new(tile));
+<a href=#840 id=840 data-nosnippet>840</a>                }
+<a href=#841 id=841 data-nosnippet>841</a>                <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; frame.failed_source_tile_count += <span class="number">1</span>,
+<a href=#842 id=842 data-nosnippet>842</a>            }
+<a href=#843 id=843 data-nosnippet>843</a>        }
+<a href=#844 id=844 data-nosnippet>844</a>    }
+<a href=#845 id=845 data-nosnippet>845</a>
+<a href=#846 id=846 data-nosnippet>846</a>    <span class="kw">let </span><span class="kw-2">mut </span>layer_runs: Vec&lt;Vec&lt;Arc&lt;Vec&lt;MapOverlay&gt;&gt;&gt;&gt; =
+<a href=#847 id=847 data-nosnippet>847</a>        <span class="macro">vec!</span>[Vec::new(); bound.style.layer_count()];
+<a href=#848 id=848 data-nosnippet>848</a>    <span class="kw">for </span>layer <span class="kw">in </span><span class="kw-2">&amp;</span>bound.style.layers {
+<a href=#849 id=849 data-nosnippet>849</a>        <span class="kw">if </span><span class="macro">matches!</span>(
+<a href=#850 id=850 data-nosnippet>850</a>            layer.kind,
+<a href=#851 id=851 data-nosnippet>851</a>            CompiledLayerKind::Raster | CompiledLayerKind::Background | CompiledLayerKind::Other
+<a href=#852 id=852 data-nosnippet>852</a>        ) {
+<a href=#853 id=853 data-nosnippet>853</a>            <span class="kw">continue</span>;
+<a href=#854 id=854 data-nosnippet>854</a>        }
+<a href=#855 id=855 data-nosnippet>855</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(source_id) = layer.source.as_deref() <span class="kw">else </span>{
+<a href=#856 id=856 data-nosnippet>856</a>            <span class="kw">continue</span>;
+<a href=#857 id=857 data-nosnippet>857</a>        };
+<a href=#858 id=858 data-nosnippet>858</a>        <span class="kw">for </span>tile_key <span class="kw">in </span><span class="kw-2">&amp;</span>visible_keys {
+<a href=#859 id=859 data-nosnippet>859</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(tile) = source_tiles.get(<span class="kw-2">&amp;</span>(source_id.to_string(), <span class="kw-2">*</span>tile_key)) <span class="kw">else </span>{
+<a href=#860 id=860 data-nosnippet>860</a>                <span class="kw">continue</span>;
+<a href=#861 id=861 data-nosnippet>861</a>            };
+<a href=#862 id=862 data-nosnippet>862</a>            <span class="kw">let </span>address = vector_tile_address(<span class="kw-2">*</span>tile_key);
+<a href=#863 id=863 data-nosnippet>863</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(runs) = layer_runs.get_mut(layer.order_index) {
+<a href=#864 id=864 data-nosnippet>864</a>                <span class="kw">let </span>layer_overlays =
+<a href=#865 id=865 data-nosnippet>865</a>                    overlays_for_compiled_layer_at_zoom(tile, address, layer, style_zoom_level);
+<a href=#866 id=866 data-nosnippet>866</a>                <span class="kw">if </span>!layer_overlays.is_empty() {
+<a href=#867 id=867 data-nosnippet>867</a>                    runs.push(Arc::new(layer_overlays));
+<a href=#868 id=868 data-nosnippet>868</a>                }
+<a href=#869 id=869 data-nosnippet>869</a>            }
+<a href=#870 id=870 data-nosnippet>870</a>            <span class="kw">if </span>layer.kind == CompiledLayerKind::Symbol {
+<a href=#871 id=871 data-nosnippet>871</a>                frame
+<a href=#872 id=872 data-nosnippet>872</a>                    .label_candidates
+<a href=#873 id=873 data-nosnippet>873</a>                    .extend(label_candidates_for_compiled_layer_at_zoom(
+<a href=#874 id=874 data-nosnippet>874</a>                        tile,
+<a href=#875 id=875 data-nosnippet>875</a>                        address,
+<a href=#876 id=876 data-nosnippet>876</a>                        layer,
+<a href=#877 id=877 data-nosnippet>877</a>                        style_zoom_level,
+<a href=#878 id=878 data-nosnippet>878</a>                    ));
+<a href=#879 id=879 data-nosnippet>879</a>            }
+<a href=#880 id=880 data-nosnippet>880</a>        }
+<a href=#881 id=881 data-nosnippet>881</a>    }
+<a href=#882 id=882 data-nosnippet>882</a>    frame.overlays = SharedStyledLayers::from_runs(layer_runs.into_iter().flatten().collect());
+<a href=#883 id=883 data-nosnippet>883</a>    frame
+<a href=#884 id=884 data-nosnippet>884</a>}
+<a href=#885 id=885 data-nosnippet>885</a>
+<a href=#886 id=886 data-nosnippet>886</a><span class="doccomment">/// One raster layer's tile request group, ready for a
+<a href=#887 id=887 data-nosnippet>887</a>/// [`crate::tile_scheduler::TileScheduler`] built over the bound source's
+<a href=#888 id=888 data-nosnippet>888</a>/// provider.
+<a href=#889 id=889 data-nosnippet>889</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#890 id=890 data-nosnippet>890</a></span><span class="kw">pub struct </span>RasterLayerRequest {
+<a href=#891 id=891 data-nosnippet>891</a>    <span class="doccomment">/// The style layer id.
+<a href=#892 id=892 data-nosnippet>892</a>    </span><span class="kw">pub </span>layer_id: String,
+<a href=#893 id=893 data-nosnippet>893</a>    <span class="doccomment">/// The style source id the layer reads.
+<a href=#894 id=894 data-nosnippet>894</a>    </span><span class="kw">pub </span>source_id: String,
+<a href=#895 id=895 data-nosnippet>895</a>    <span class="doccomment">/// The tile addresses to feed the raster scheduler, after the source's
+<a href=#896 id=896 data-nosnippet>896</a>    /// zoom span, bounds and scheme policy.
+<a href=#897 id=897 data-nosnippet>897</a>    </span><span class="kw">pub </span>tile_keys: Vec&lt;TileKey&gt;,
+<a href=#898 id=898 data-nosnippet>898</a>}
+<a href=#899 id=899 data-nosnippet>899</a>
+<a href=#900 id=900 data-nosnippet>900</a><span class="doccomment">/// Routes every visible `raster` style layer to its bound raster source.
+<a href=#901 id=901 data-nosnippet>901</a>///
+<a href=#902 id=902 data-nosnippet>902</a>/// The returned groups are in compiled layer order. Each group's
+<a href=#903 id=903 data-nosnippet>903</a>/// [`RasterLayerRequest::tile_keys`] is what the host passes to a
+<a href=#904 id=904 data-nosnippet>904</a>/// [`crate::tile_scheduler::TileScheduler`] constructed with the source's
+<a href=#905 id=905 data-nosnippet>905</a>/// [`BoundRasterSource`] as the provider, so a style raster layer composites
+<a href=#906 id=906 data-nosnippet>906</a>/// through the existing raster scheduler and never the vector overlay
+<a href=#907 id=907 data-nosnippet>907</a>/// pipeline. A layer whose source is unbound, not raster, outside its zoom
+<a href=#908 id=908 data-nosnippet>908</a>/// span or off its bounds contributes no request.
+<a href=#909 id=909 data-nosnippet>909</a></span><span class="kw">pub fn </span>raster_layer_requests(
+<a href=#910 id=910 data-nosnippet>910</a>    bound: <span class="kw-2">&amp;</span>BoundStyleSources,
+<a href=#911 id=911 data-nosnippet>911</a>    visible_tile_keys: <span class="kw-2">&amp;</span>[TileKey],
+<a href=#912 id=912 data-nosnippet>912</a>    style_zoom_level: f64,
+<a href=#913 id=913 data-nosnippet>913</a>) -&gt; Vec&lt;RasterLayerRequest&gt; {
+<a href=#914 id=914 data-nosnippet>914</a>    <span class="kw">let </span><span class="kw-2">mut </span>visible_keys = visible_tile_keys.to_vec();
+<a href=#915 id=915 data-nosnippet>915</a>    visible_keys.sort();
+<a href=#916 id=916 data-nosnippet>916</a>    visible_keys.dedup();
+<a href=#917 id=917 data-nosnippet>917</a>    <span class="kw">let </span><span class="kw-2">mut </span>requests = Vec::new();
+<a href=#918 id=918 data-nosnippet>918</a>    <span class="kw">for </span>layer <span class="kw">in </span><span class="kw-2">&amp;</span>bound.style.layers {
+<a href=#919 id=919 data-nosnippet>919</a>        <span class="kw">if </span>layer.kind != CompiledLayerKind::Raster || !layer.is_visible_at_zoom(style_zoom_level) {
+<a href=#920 id=920 data-nosnippet>920</a>            <span class="kw">continue</span>;
+<a href=#921 id=921 data-nosnippet>921</a>        }
+<a href=#922 id=922 data-nosnippet>922</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(source_id) = layer.source.as_deref() <span class="kw">else </span>{
+<a href=#923 id=923 data-nosnippet>923</a>            <span class="kw">continue</span>;
+<a href=#924 id=924 data-nosnippet>924</a>        };
+<a href=#925 id=925 data-nosnippet>925</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(source) = bound.raster_sources.get(source_id) <span class="kw">else </span>{
+<a href=#926 id=926 data-nosnippet>926</a>            <span class="kw">continue</span>;
+<a href=#927 id=927 data-nosnippet>927</a>        };
+<a href=#928 id=928 data-nosnippet>928</a>        <span class="kw">let </span>tile_keys = visible_keys
+<a href=#929 id=929 data-nosnippet>929</a>            .iter()
+<a href=#930 id=930 data-nosnippet>930</a>            .copied()
+<a href=#931 id=931 data-nosnippet>931</a>            .filter(|tile_key| source.policy.fetch_tile_key(<span class="kw-2">*</span>tile_key).is_some())
+<a href=#932 id=932 data-nosnippet>932</a>            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+<a href=#933 id=933 data-nosnippet>933</a>        <span class="kw">if </span>tile_keys.is_empty() {
+<a href=#934 id=934 data-nosnippet>934</a>            <span class="kw">continue</span>;
+<a href=#935 id=935 data-nosnippet>935</a>        }
+<a href=#936 id=936 data-nosnippet>936</a>        requests.push(RasterLayerRequest {
+<a href=#937 id=937 data-nosnippet>937</a>            layer_id: layer.id.clone(),
+<a href=#938 id=938 data-nosnippet>938</a>            source_id: source_id.to_string(),
+<a href=#939 id=939 data-nosnippet>939</a>            tile_keys,
+<a href=#940 id=940 data-nosnippet>940</a>        });
+<a href=#941 id=941 data-nosnippet>941</a>    }
+<a href=#942 id=942 data-nosnippet>942</a>    requests
+<a href=#943 id=943 data-nosnippet>943</a>}
+<a href=#944 id=944 data-nosnippet>944</a>
+<a href=#945 id=945 data-nosnippet>945</a><span class="doccomment">/// The geographic bounds of one web-mercator tile as
+<a href=#946 id=946 data-nosnippet>946</a>/// `[west, south, east, north]`.
+<a href=#947 id=947 data-nosnippet>947</a></span><span class="kw">pub fn </span>tile_geographic_bounds(tile_key: TileKey) -&gt; [f64; <span class="number">4</span>] {
+<a href=#948 id=948 data-nosnippet>948</a>    <span class="kw">let </span>tiles_per_axis = <span class="number">1u64
+<a href=#949 id=949 data-nosnippet>949</a>        </span>.checked_shl(u32::from(tile_key.zoom_level))
+<a href=#950 id=950 data-nosnippet>950</a>        .unwrap_or(u64::MAX) <span class="kw">as </span>f64;
+<a href=#951 id=951 data-nosnippet>951</a>    <span class="kw">let </span>west = f64::from(tile_key.tile_x) / tiles_per_axis;
+<a href=#952 id=952 data-nosnippet>952</a>    <span class="kw">let </span>east = (f64::from(tile_key.tile_x) + <span class="number">1.0</span>) / tiles_per_axis;
+<a href=#953 id=953 data-nosnippet>953</a>    <span class="kw">let </span>north = f64::from(tile_key.tile_y) / tiles_per_axis;
+<a href=#954 id=954 data-nosnippet>954</a>    <span class="kw">let </span>south = (f64::from(tile_key.tile_y) + <span class="number">1.0</span>) / tiles_per_axis;
+<a href=#955 id=955 data-nosnippet>955</a>    <span class="kw">let </span>north_west = normalized_world_to_coordinate([west, north]);
+<a href=#956 id=956 data-nosnippet>956</a>    <span class="kw">let </span>south_east = normalized_world_to_coordinate([east, south]);
+<a href=#957 id=957 data-nosnippet>957</a>    [
+<a href=#958 id=958 data-nosnippet>958</a>        north_west.longitude,
+<a href=#959 id=959 data-nosnippet>959</a>        south_east.latitude,
+<a href=#960 id=960 data-nosnippet>960</a>        south_east.longitude,
+<a href=#961 id=961 data-nosnippet>961</a>        north_west.latitude,
+<a href=#962 id=962 data-nosnippet>962</a>    ]
+<a href=#963 id=963 data-nosnippet>963</a>}
+<a href=#964 id=964 data-nosnippet>964</a>
+<a href=#965 id=965 data-nosnippet>965</a><span class="doccomment">/// Flips a row from the XYZ (north-origin) convention to TMS (south-origin).
+<a href=#966 id=966 data-nosnippet>966</a></span><span class="kw">pub fn </span>flipped_tile_row(tile_y: u32, zoom_level: u8) -&gt; u32 {
+<a href=#967 id=967 data-nosnippet>967</a>    <span class="kw">let </span>tiles_per_axis = <span class="number">1u64</span>.checked_shl(u32::from(zoom_level)).unwrap_or(u64::MAX);
+<a href=#968 id=968 data-nosnippet>968</a>    tiles_per_axis
+<a href=#969 id=969 data-nosnippet>969</a>        .saturating_sub(<span class="number">1</span>)
+<a href=#970 id=970 data-nosnippet>970</a>        .saturating_sub(u64::from(tile_y)) <span class="kw">as </span>u32
+<a href=#971 id=971 data-nosnippet>971</a>}
+<a href=#972 id=972 data-nosnippet>972</a>
+<a href=#973 id=973 data-nosnippet>973</a><span class="doccomment">/// The address the vector conversion uses for a tile key.
+<a href=#974 id=974 data-nosnippet>974</a></span><span class="kw">fn </span>vector_tile_address(tile_key: TileKey) -&gt; VectorTileAddress {
+<a href=#975 id=975 data-nosnippet>975</a>    VectorTileAddress {
+<a href=#976 id=976 data-nosnippet>976</a>        zoom_level: tile_key.zoom_level,
+<a href=#977 id=977 data-nosnippet>977</a>        tile_x: tile_key.tile_x,
+<a href=#978 id=978 data-nosnippet>978</a>        tile_y: tile_key.tile_y,
+<a href=#979 id=979 data-nosnippet>979</a>    }
+<a href=#980 id=980 data-nosnippet>980</a>}
+<a href=#981 id=981 data-nosnippet>981</a>
+<a href=#982 id=982 data-nosnippet>982</a><span class="attr">#[cfg(test)]
+<a href=#983 id=983 data-nosnippet>983</a></span><span class="kw">mod </span>tests {
+<a href=#984 id=984 data-nosnippet>984</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#985 id=985 data-nosnippet>985</a>    <span class="kw">use </span><span class="kw">crate</span>::tile_scheduler::TileScheduler;
+<a href=#986 id=986 data-nosnippet>986</a>    <span class="kw">use </span><span class="kw">crate</span>::tile_texture_pool::TileTexturePool;
+<a href=#987 id=987 data-nosnippet>987</a>    <span class="kw">use </span><span class="kw">crate</span>::vector_style::vector_tile_style_from_json;
+<a href=#988 id=988 data-nosnippet>988</a>    <span class="kw">use </span>async_trait::async_trait;
+<a href=#989 id=989 data-nosnippet>989</a>    <span class="kw">use </span>geospatial_traits::VectorTileSourceDescriptor;
+<a href=#990 id=990 data-nosnippet>990</a>    <span class="kw">use </span>geospatial_types::VectorTileData;
+<a href=#991 id=991 data-nosnippet>991</a>    <span class="kw">use </span>std::sync::Mutex;
+<a href=#992 id=992 data-nosnippet>992</a>
+<a href=#993 id=993 data-nosnippet>993</a>    <span class="doccomment">/// The committed OpenMapTiles z14 fixture: its water polygons and
+<a href=#994 id=994 data-nosnippet>994</a>    /// transportation_name lines let one source serve each half of the test
+<a href=#995 id=995 data-nosnippet>995</a>    /// style.
+<a href=#996 id=996 data-nosnippet>996</a>    </span><span class="kw">const </span>FIXTURE_TILE_BYTES: <span class="kw-2">&amp;</span>[u8] =
+<a href=#997 id=997 data-nosnippet>997</a>        <span class="macro">include_bytes!</span>(<span class="string">"../../../fixtures/openfreemap/openmaptiles_tile_z14_x2661_y6286.pbf"</span>);
+<a href=#998 id=998 data-nosnippet>998</a>    <span class="doccomment">/// The fixture tile's address.
+<a href=#999 id=999 data-nosnippet>999</a>    </span><span class="kw">const </span>FIXTURE_TILE_KEY: TileKey = TileKey {
+<a href=#1000 id=1000 data-nosnippet>1000</a>        tile_x: <span class="number">2661</span>,
+<a href=#1001 id=1001 data-nosnippet>1001</a>        tile_y: <span class="number">6286</span>,
+<a href=#1002 id=1002 data-nosnippet>1002</a>        zoom_level: <span class="number">14</span>,
+<a href=#1003 id=1003 data-nosnippet>1003</a>    };
+<a href=#1004 id=1004 data-nosnippet>1004</a>
+<a href=#1005 id=1005 data-nosnippet>1005</a>    <span class="doccomment">/// A vector provider serving the committed fixture and recording requests.
+<a href=#1006 id=1006 data-nosnippet>1006</a>    </span><span class="kw">struct </span>RecordingVectorProvider {
+<a href=#1007 id=1007 data-nosnippet>1007</a>        descriptor_source_name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#1008 id=1008 data-nosnippet>1008</a>        attribution_text: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#1009 id=1009 data-nosnippet>1009</a>        requested_tiles: Mutex&lt;Vec&lt;(u32, u32, u8)&gt;&gt;,
+<a href=#1010 id=1010 data-nosnippet>1010</a>    }
+<a href=#1011 id=1011 data-nosnippet>1011</a>
+<a href=#1012 id=1012 data-nosnippet>1012</a>    <span class="kw">impl </span>RecordingVectorProvider {
+<a href=#1013 id=1013 data-nosnippet>1013</a>        <span class="kw">fn </span>new(descriptor_source_name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, attribution_text: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) -&gt; Arc&lt;<span class="self">Self</span>&gt; {
+<a href=#1014 id=1014 data-nosnippet>1014</a>            Arc::new(<span class="self">Self </span>{
+<a href=#1015 id=1015 data-nosnippet>1015</a>                descriptor_source_name,
+<a href=#1016 id=1016 data-nosnippet>1016</a>                attribution_text,
+<a href=#1017 id=1017 data-nosnippet>1017</a>                requested_tiles: Mutex::new(Vec::new()),
+<a href=#1018 id=1018 data-nosnippet>1018</a>            })
+<a href=#1019 id=1019 data-nosnippet>1019</a>        }
+<a href=#1020 id=1020 data-nosnippet>1020</a>
+<a href=#1021 id=1021 data-nosnippet>1021</a>        <span class="kw">fn </span>requested_tiles(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;(u32, u32, u8)&gt; {
+<a href=#1022 id=1022 data-nosnippet>1022</a>            <span class="self">self</span>.requested_tiles
+<a href=#1023 id=1023 data-nosnippet>1023</a>                .lock()
+<a href=#1024 id=1024 data-nosnippet>1024</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
+<a href=#1025 id=1025 data-nosnippet>1025</a>                .clone()
+<a href=#1026 id=1026 data-nosnippet>1026</a>        }
+<a href=#1027 id=1027 data-nosnippet>1027</a>    }
+<a href=#1028 id=1028 data-nosnippet>1028</a>
+<a href=#1029 id=1029 data-nosnippet>1029</a>    <span class="attr">#[async_trait]
+<a href=#1030 id=1030 data-nosnippet>1030</a>    </span><span class="kw">impl </span>VectorTileProvider <span class="kw">for </span>RecordingVectorProvider {
+<a href=#1031 id=1031 data-nosnippet>1031</a>        <span class="kw">fn </span>source_descriptor(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; VectorTileSourceDescriptor {
+<a href=#1032 id=1032 data-nosnippet>1032</a>            VectorTileSourceDescriptor {
+<a href=#1033 id=1033 data-nosnippet>1033</a>                source_name: <span class="self">self</span>.descriptor_source_name.to_string(),
+<a href=#1034 id=1034 data-nosnippet>1034</a>                attribution_text: <span class="self">self</span>.attribution_text.to_string(),
+<a href=#1035 id=1035 data-nosnippet>1035</a>                minimum_zoom_level: <span class="number">0</span>,
+<a href=#1036 id=1036 data-nosnippet>1036</a>                maximum_zoom_level: <span class="number">14</span>,
+<a href=#1037 id=1037 data-nosnippet>1037</a>                style_hints: Vec::new(),
+<a href=#1038 id=1038 data-nosnippet>1038</a>            }
+<a href=#1039 id=1039 data-nosnippet>1039</a>        }
+<a href=#1040 id=1040 data-nosnippet>1040</a>
+<a href=#1041 id=1041 data-nosnippet>1041</a>        <span class="kw">async fn </span>fetch_vector_tile(
+<a href=#1042 id=1042 data-nosnippet>1042</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#1043 id=1043 data-nosnippet>1043</a>            tile_x: u32,
+<a href=#1044 id=1044 data-nosnippet>1044</a>            tile_y: u32,
+<a href=#1045 id=1045 data-nosnippet>1045</a>            zoom_level: u8,
+<a href=#1046 id=1046 data-nosnippet>1046</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;VectorTileData, SDKError&gt; {
+<a href=#1047 id=1047 data-nosnippet>1047</a>            <span class="self">self</span>.requested_tiles
+<a href=#1048 id=1048 data-nosnippet>1048</a>                .lock()
+<a href=#1049 id=1049 data-nosnippet>1049</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
+<a href=#1050 id=1050 data-nosnippet>1050</a>                .push((tile_x, tile_y, zoom_level));
+<a href=#1051 id=1051 data-nosnippet>1051</a>            VectorTileData::from_wire_bytes(tile_x, tile_y, zoom_level, FIXTURE_TILE_BYTES.to_vec())
+<a href=#1052 id=1052 data-nosnippet>1052</a>        }
+<a href=#1053 id=1053 data-nosnippet>1053</a>    }
+<a href=#1054 id=1054 data-nosnippet>1054</a>
+<a href=#1055 id=1055 data-nosnippet>1055</a>    <span class="doccomment">/// A raster provider recording requests and returning opaque bytes; the
+<a href=#1056 id=1056 data-nosnippet>1056</a>    /// scheduler never decodes them, so routing is what the test observes.
+<a href=#1057 id=1057 data-nosnippet>1057</a>    </span><span class="kw">struct </span>RecordingRasterProvider {
+<a href=#1058 id=1058 data-nosnippet>1058</a>        requested_tiles: Mutex&lt;Vec&lt;(u32, u32, u8)&gt;&gt;,
+<a href=#1059 id=1059 data-nosnippet>1059</a>    }
+<a href=#1060 id=1060 data-nosnippet>1060</a>
+<a href=#1061 id=1061 data-nosnippet>1061</a>    <span class="kw">impl </span>RecordingRasterProvider {
+<a href=#1062 id=1062 data-nosnippet>1062</a>        <span class="kw">fn </span>new() -&gt; Arc&lt;<span class="self">Self</span>&gt; {
+<a href=#1063 id=1063 data-nosnippet>1063</a>            Arc::new(<span class="self">Self </span>{
+<a href=#1064 id=1064 data-nosnippet>1064</a>                requested_tiles: Mutex::new(Vec::new()),
+<a href=#1065 id=1065 data-nosnippet>1065</a>            })
+<a href=#1066 id=1066 data-nosnippet>1066</a>        }
+<a href=#1067 id=1067 data-nosnippet>1067</a>
+<a href=#1068 id=1068 data-nosnippet>1068</a>        <span class="kw">fn </span>fetch_count(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; usize {
+<a href=#1069 id=1069 data-nosnippet>1069</a>            <span class="self">self</span>.requested_tiles
+<a href=#1070 id=1070 data-nosnippet>1070</a>                .lock()
+<a href=#1071 id=1071 data-nosnippet>1071</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
+<a href=#1072 id=1072 data-nosnippet>1072</a>                .len()
+<a href=#1073 id=1073 data-nosnippet>1073</a>        }
+<a href=#1074 id=1074 data-nosnippet>1074</a>    }
+<a href=#1075 id=1075 data-nosnippet>1075</a>
+<a href=#1076 id=1076 data-nosnippet>1076</a>    <span class="attr">#[async_trait]
+<a href=#1077 id=1077 data-nosnippet>1077</a>    </span><span class="kw">impl </span>RasterTileProvider <span class="kw">for </span>RecordingRasterProvider {
+<a href=#1078 id=1078 data-nosnippet>1078</a>        <span class="kw">async fn </span>fetch_raster_tile(
+<a href=#1079 id=1079 data-nosnippet>1079</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#1080 id=1080 data-nosnippet>1080</a>            tile_x: u32,
+<a href=#1081 id=1081 data-nosnippet>1081</a>            tile_y: u32,
+<a href=#1082 id=1082 data-nosnippet>1082</a>            zoom_level: u8,
+<a href=#1083 id=1083 data-nosnippet>1083</a>            image_format: RasterImageFormat,
+<a href=#1084 id=1084 data-nosnippet>1084</a>            tile_resolution: RasterTileResolution,
+<a href=#1085 id=1085 data-nosnippet>1085</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;RasterTileData, SDKError&gt; {
+<a href=#1086 id=1086 data-nosnippet>1086</a>            <span class="self">self</span>.requested_tiles
+<a href=#1087 id=1087 data-nosnippet>1087</a>                .lock()
+<a href=#1088 id=1088 data-nosnippet>1088</a>                .unwrap_or_else(|poisoned| poisoned.into_inner())
+<a href=#1089 id=1089 data-nosnippet>1089</a>                .push((tile_x, tile_y, zoom_level));
+<a href=#1090 id=1090 data-nosnippet>1090</a>            <span class="prelude-val">Ok</span>(RasterTileData {
+<a href=#1091 id=1091 data-nosnippet>1091</a>                tile_x,
+<a href=#1092 id=1092 data-nosnippet>1092</a>                tile_y,
+<a href=#1093 id=1093 data-nosnippet>1093</a>                zoom_level,
+<a href=#1094 id=1094 data-nosnippet>1094</a>                image_format,
+<a href=#1095 id=1095 data-nosnippet>1095</a>                tile_resolution,
+<a href=#1096 id=1096 data-nosnippet>1096</a>                image_bytes: <span class="macro">vec!</span>[<span class="number">0x89</span>, <span class="string">b'P'</span>, <span class="string">b'N'</span>, <span class="string">b'G'</span>],
+<a href=#1097 id=1097 data-nosnippet>1097</a>            })
+<a href=#1098 id=1098 data-nosnippet>1098</a>        }
+<a href=#1099 id=1099 data-nosnippet>1099</a>    }
+<a href=#1100 id=1100 data-nosnippet>1100</a>
+<a href=#1101 id=1101 data-nosnippet>1101</a>    <span class="doccomment">/// A two-source style: each layer reads a different source-layer from its
+<a href=#1102 id=1102 data-nosnippet>1102</a>    /// own source.
+<a href=#1103 id=1103 data-nosnippet>1103</a>    </span><span class="kw">const </span>TWO_SOURCE_STYLE_JSON: <span class="kw-2">&amp;</span>str = <span class="string">r##"{
+<a href=#1104 id=1104 data-nosnippet>1104</a>        "version": 8,
+<a href=#1105 id=1105 data-nosnippet>1105</a>        "sources": {
+<a href=#1106 id=1106 data-nosnippet>1106</a>            "west": { "type": "vector" },
+<a href=#1107 id=1107 data-nosnippet>1107</a>            "east": { "type": "vector" }
+<a href=#1108 id=1108 data-nosnippet>1108</a>        },
+<a href=#1109 id=1109 data-nosnippet>1109</a>        "layers": [
+<a href=#1110 id=1110 data-nosnippet>1110</a>            {
+<a href=#1111 id=1111 data-nosnippet>1111</a>                "id": "water",
+<a href=#1112 id=1112 data-nosnippet>1112</a>                "type": "fill",
+<a href=#1113 id=1113 data-nosnippet>1113</a>                "source": "west",
+<a href=#1114 id=1114 data-nosnippet>1114</a>                "source-layer": "water",
+<a href=#1115 id=1115 data-nosnippet>1115</a>                "paint": { "fill-color": "#0000ff" }
+<a href=#1116 id=1116 data-nosnippet>1116</a>            },
+<a href=#1117 id=1117 data-nosnippet>1117</a>            {
+<a href=#1118 id=1118 data-nosnippet>1118</a>                "id": "roads",
+<a href=#1119 id=1119 data-nosnippet>1119</a>                "type": "line",
+<a href=#1120 id=1120 data-nosnippet>1120</a>                "source": "east",
+<a href=#1121 id=1121 data-nosnippet>1121</a>                "source-layer": "transportation_name",
+<a href=#1122 id=1122 data-nosnippet>1122</a>                "paint": { "line-color": "#ff0000", "line-width": 2 }
+<a href=#1123 id=1123 data-nosnippet>1123</a>            }
+<a href=#1124 id=1124 data-nosnippet>1124</a>        ]
+<a href=#1125 id=1125 data-nosnippet>1125</a>    }"##</span>;
+<a href=#1126 id=1126 data-nosnippet>1126</a>
+<a href=#1127 id=1127 data-nosnippet>1127</a>    <span class="attr">#[tokio::test]
+<a href=#1128 id=1128 data-nosnippet>1128</a>    </span><span class="kw">async fn </span>two_vector_sources_render_into_one_frame_in_global_layer_order() {
+<a href=#1129 id=1129 data-nosnippet>1129</a>        <span class="kw">let </span>style = vector_tile_style_from_json(TWO_SOURCE_STYLE_JSON).expect(<span class="string">"the style compiles"</span>);
+<a href=#1130 id=1130 data-nosnippet>1130</a>        <span class="kw">let </span>west_provider = RecordingVectorProvider::new(<span class="string">"fixture-west"</span>, <span class="string">"West data"</span>);
+<a href=#1131 id=1131 data-nosnippet>1131</a>        <span class="kw">let </span>east_provider = RecordingVectorProvider::new(<span class="string">"fixture-east"</span>, <span class="string">"East data"</span>);
+<a href=#1132 id=1132 data-nosnippet>1132</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new()
+<a href=#1133 id=1133 data-nosnippet>1133</a>            .with_vector_source(VectorSourceBinding::new(
+<a href=#1134 id=1134 data-nosnippet>1134</a>                <span class="string">"west"</span>,
+<a href=#1135 id=1135 data-nosnippet>1135</a>                <span class="string">"fixture-west"</span>,
+<a href=#1136 id=1136 data-nosnippet>1136</a>                Arc::clone(<span class="kw-2">&amp;</span>west_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
+<a href=#1137 id=1137 data-nosnippet>1137</a>            ))
+<a href=#1138 id=1138 data-nosnippet>1138</a>            .with_vector_source(VectorSourceBinding::new(
+<a href=#1139 id=1139 data-nosnippet>1139</a>                <span class="string">"east"</span>,
+<a href=#1140 id=1140 data-nosnippet>1140</a>                <span class="string">"fixture-east"</span>,
+<a href=#1141 id=1141 data-nosnippet>1141</a>                Arc::clone(<span class="kw-2">&amp;</span>east_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
+<a href=#1142 id=1142 data-nosnippet>1142</a>            ));
+<a href=#1143 id=1143 data-nosnippet>1143</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
+<a href=#1144 id=1144 data-nosnippet>1144</a>        <span class="macro">assert!</span>(bound.diagnostics.is_empty(), <span class="string">"{:?}"</span>, bound.diagnostics);
+<a href=#1145 id=1145 data-nosnippet>1145</a>        <span class="kw">let </span>frame = resolve_multi_source_vector_frame(<span class="kw-2">&amp;</span>bound, <span class="kw-2">&amp;</span>[FIXTURE_TILE_KEY], <span class="number">14.0</span>).<span class="kw">await</span>;
+<a href=#1146 id=1146 data-nosnippet>1146</a>        <span class="macro">assert_eq!</span>(frame.drawn_source_tile_count, <span class="number">2</span>);
+<a href=#1147 id=1147 data-nosnippet>1147</a>        <span class="macro">assert_eq!</span>(frame.failed_source_tile_count, <span class="number">0</span>);
+<a href=#1148 id=1148 data-nosnippet>1148</a>        <span class="macro">assert_eq!</span>(west_provider.requested_tiles(), [(<span class="number">2661</span>, <span class="number">6286</span>, <span class="number">14</span>)]);
+<a href=#1149 id=1149 data-nosnippet>1149</a>        <span class="macro">assert_eq!</span>(east_provider.requested_tiles(), [(<span class="number">2661</span>, <span class="number">6286</span>, <span class="number">14</span>)]);
+<a href=#1150 id=1150 data-nosnippet>1150</a>        <span class="macro">assert!</span>(
+<a href=#1151 id=1151 data-nosnippet>1151</a>            frame
+<a href=#1152 id=1152 data-nosnippet>1152</a>                .overlays
+<a href=#1153 id=1153 data-nosnippet>1153</a>                .iter()
+<a href=#1154 id=1154 data-nosnippet>1154</a>                .any(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::FilledPolygon(<span class="kw">_</span>))),
+<a href=#1155 id=1155 data-nosnippet>1155</a>            <span class="string">"the water source contributes a fill"
+<a href=#1156 id=1156 data-nosnippet>1156</a>        </span>);
+<a href=#1157 id=1157 data-nosnippet>1157</a>        <span class="macro">assert!</span>(
+<a href=#1158 id=1158 data-nosnippet>1158</a>            frame
+<a href=#1159 id=1159 data-nosnippet>1159</a>                .overlays
+<a href=#1160 id=1160 data-nosnippet>1160</a>                .iter()
+<a href=#1161 id=1161 data-nosnippet>1161</a>                .any(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::RoutePolyline(<span class="kw">_</span>))),
+<a href=#1162 id=1162 data-nosnippet>1162</a>            <span class="string">"the road source contributes a line"
+<a href=#1163 id=1163 data-nosnippet>1163</a>        </span>);
+<a href=#1164 id=1164 data-nosnippet>1164</a>        <span class="comment">// Global layer order: every water fill paints before every road line.
+<a href=#1165 id=1165 data-nosnippet>1165</a>        </span><span class="kw">let </span>frame_overlays = frame.overlays.materialize_flat_overlays();
+<a href=#1166 id=1166 data-nosnippet>1166</a>        <span class="kw">let </span>last_fill_index = frame_overlays
+<a href=#1167 id=1167 data-nosnippet>1167</a>            .iter()
+<a href=#1168 id=1168 data-nosnippet>1168</a>            .rposition(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::FilledPolygon(<span class="kw">_</span>)))
+<a href=#1169 id=1169 data-nosnippet>1169</a>            .expect(<span class="string">"a fill exists"</span>);
+<a href=#1170 id=1170 data-nosnippet>1170</a>        <span class="kw">let </span>first_line_index = frame_overlays
+<a href=#1171 id=1171 data-nosnippet>1171</a>            .iter()
+<a href=#1172 id=1172 data-nosnippet>1172</a>            .position(|overlay| <span class="macro">matches!</span>(overlay, MapOverlay::RoutePolyline(<span class="kw">_</span>)))
+<a href=#1173 id=1173 data-nosnippet>1173</a>            .expect(<span class="string">"a line exists"</span>);
+<a href=#1174 id=1174 data-nosnippet>1174</a>        <span class="macro">assert!</span>(last_fill_index &lt; first_line_index);
+<a href=#1175 id=1175 data-nosnippet>1175</a>        <span class="macro">assert_eq!</span>(frame.attribution_text, <span class="string">"East data — West data"</span>);
+<a href=#1176 id=1176 data-nosnippet>1176</a>    }
+<a href=#1177 id=1177 data-nosnippet>1177</a>
+<a href=#1178 id=1178 data-nosnippet>1178</a>    <span class="attr">#[test]
+<a href=#1179 id=1179 data-nosnippet>1179</a>    </span><span class="kw">fn </span>an_unbound_source_is_a_diagnostic_and_the_rest_still_binds() {
+<a href=#1180 id=1180 data-nosnippet>1180</a>        <span class="kw">let </span>style = vector_tile_style_from_json(TWO_SOURCE_STYLE_JSON).expect(<span class="string">"the style compiles"</span>);
+<a href=#1181 id=1181 data-nosnippet>1181</a>        <span class="kw">let </span>west_provider = RecordingVectorProvider::new(<span class="string">"fixture-west"</span>, <span class="string">"West data"</span>);
+<a href=#1182 id=1182 data-nosnippet>1182</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new().with_vector_source(VectorSourceBinding::new(
+<a href=#1183 id=1183 data-nosnippet>1183</a>            <span class="string">"west"</span>,
+<a href=#1184 id=1184 data-nosnippet>1184</a>            <span class="string">"fixture-west"</span>,
+<a href=#1185 id=1185 data-nosnippet>1185</a>            Arc::clone(<span class="kw-2">&amp;</span>west_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
+<a href=#1186 id=1186 data-nosnippet>1186</a>        ));
+<a href=#1187 id=1187 data-nosnippet>1187</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
+<a href=#1188 id=1188 data-nosnippet>1188</a>        <span class="macro">assert!</span>(bound.vector_sources.contains_key(<span class="string">"west"</span>));
+<a href=#1189 id=1189 data-nosnippet>1189</a>        <span class="macro">assert!</span>(!bound.vector_sources.contains_key(<span class="string">"east"</span>));
+<a href=#1190 id=1190 data-nosnippet>1190</a>        <span class="macro">assert_eq!</span>(bound.diagnostics.len(), <span class="number">1</span>);
+<a href=#1191 id=1191 data-nosnippet>1191</a>        <span class="macro">assert_eq!</span>(bound.diagnostics[<span class="number">0</span>].source_id, <span class="string">"east"</span>);
+<a href=#1192 id=1192 data-nosnippet>1192</a>        <span class="macro">assert!</span>(bound.diagnostics[<span class="number">0</span>].detail.contains(<span class="string">"no provider binding"</span>));
+<a href=#1193 id=1193 data-nosnippet>1193</a>    }
+<a href=#1194 id=1194 data-nosnippet>1194</a>
+<a href=#1195 id=1195 data-nosnippet>1195</a>    <span class="attr">#[tokio::test]
+<a href=#1196 id=1196 data-nosnippet>1196</a>    </span><span class="kw">async fn </span>the_tilejson_zoom_span_scheme_and_bounds_shape_the_fetch() {
+<a href=#1197 id=1197 data-nosnippet>1197</a>        <span class="kw">let </span>style = vector_tile_style_from_json(
+<a href=#1198 id=1198 data-nosnippet>1198</a>            <span class="string">r#"{
+<a href=#1199 id=1199 data-nosnippet>1199</a>                "version": 8,
+<a href=#1200 id=1200 data-nosnippet>1200</a>                "sources": {
+<a href=#1201 id=1201 data-nosnippet>1201</a>                    "base": {
+<a href=#1202 id=1202 data-nosnippet>1202</a>                        "type": "vector",
+<a href=#1203 id=1203 data-nosnippet>1203</a>                        "minzoom": 5,
+<a href=#1204 id=1204 data-nosnippet>1204</a>                        "maxzoom": 6,
+<a href=#1205 id=1205 data-nosnippet>1205</a>                        "scheme": "tms",
+<a href=#1206 id=1206 data-nosnippet>1206</a>                        "bounds": [-180.0, -85.0, 180.0, 85.0]
+<a href=#1207 id=1207 data-nosnippet>1207</a>                    }
+<a href=#1208 id=1208 data-nosnippet>1208</a>                },
+<a href=#1209 id=1209 data-nosnippet>1209</a>                "layers": [{ "id": "roads", "type": "line", "source": "base", "source-layer": "transportation_name" }]
+<a href=#1210 id=1210 data-nosnippet>1210</a>            }"#</span>,
+<a href=#1211 id=1211 data-nosnippet>1211</a>        )
+<a href=#1212 id=1212 data-nosnippet>1212</a>        .expect(<span class="string">"the style compiles"</span>);
+<a href=#1213 id=1213 data-nosnippet>1213</a>        <span class="kw">let </span>provider = RecordingVectorProvider::new(<span class="string">"fixture"</span>, <span class="string">"Fixture data"</span>);
+<a href=#1214 id=1214 data-nosnippet>1214</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new().with_vector_source(VectorSourceBinding::new(
+<a href=#1215 id=1215 data-nosnippet>1215</a>            <span class="string">"base"</span>,
+<a href=#1216 id=1216 data-nosnippet>1216</a>            <span class="string">"fixture"</span>,
+<a href=#1217 id=1217 data-nosnippet>1217</a>            Arc::clone(<span class="kw-2">&amp;</span>provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
+<a href=#1218 id=1218 data-nosnippet>1218</a>        ));
+<a href=#1219 id=1219 data-nosnippet>1219</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
+<a href=#1220 id=1220 data-nosnippet>1220</a>        <span class="kw">let </span>source = bound.vector_sources.get(<span class="string">"base"</span>).expect(<span class="string">"the source binds"</span>);
+<a href=#1221 id=1221 data-nosnippet>1221</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">3</span>), <span class="number">5</span>);
+<a href=#1222 id=1222 data-nosnippet>1222</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">5</span>), <span class="number">5</span>);
+<a href=#1223 id=1223 data-nosnippet>1223</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">6</span>), <span class="number">6</span>);
+<a href=#1224 id=1224 data-nosnippet>1224</a>        <span class="macro">assert_eq!</span>(source.served_zoom_level(<span class="number">9</span>), <span class="number">6</span>);
+<a href=#1225 id=1225 data-nosnippet>1225</a>        <span class="macro">assert_eq!</span>(source.policy.scheme, TileScheme::Tms);
+<a href=#1226 id=1226 data-nosnippet>1226</a>
+<a href=#1227 id=1227 data-nosnippet>1227</a>        <span class="kw">let </span>requested_tile_key = TileKey::new(<span class="number">1</span>, <span class="number">2</span>, <span class="number">5</span>).expect(<span class="string">"the tile address is valid"</span>);
+<a href=#1228 id=1228 data-nosnippet>1228</a>        source
+<a href=#1229 id=1229 data-nosnippet>1229</a>            .fetch_tile(requested_tile_key)
+<a href=#1230 id=1230 data-nosnippet>1230</a>            .<span class="kw">await
+<a href=#1231 id=1231 data-nosnippet>1231</a>            </span>.expect(<span class="string">"the fixture decodes"</span>)
+<a href=#1232 id=1232 data-nosnippet>1232</a>            .expect(<span class="string">"the tile is inside the policy"</span>);
+<a href=#1233 id=1233 data-nosnippet>1233</a>        <span class="comment">// z5 has 32 rows, so XYZ row 2 becomes TMS row 29.
+<a href=#1234 id=1234 data-nosnippet>1234</a>        </span><span class="macro">assert_eq!</span>(provider.requested_tiles(), [(<span class="number">1</span>, <span class="number">29</span>, <span class="number">5</span>)]);
+<a href=#1235 id=1235 data-nosnippet>1235</a>
+<a href=#1236 id=1236 data-nosnippet>1236</a>        <span class="comment">// Outside the declared zoom span no request is made.
+<a href=#1237 id=1237 data-nosnippet>1237</a>        </span><span class="macro">assert!</span>(
+<a href=#1238 id=1238 data-nosnippet>1238</a>            source
+<a href=#1239 id=1239 data-nosnippet>1239</a>                .fetch_tile(TileKey::new(<span class="number">1</span>, <span class="number">2</span>, <span class="number">7</span>).expect(<span class="string">"valid"</span>))
+<a href=#1240 id=1240 data-nosnippet>1240</a>                .<span class="kw">await
+<a href=#1241 id=1241 data-nosnippet>1241</a>                </span>.expect(<span class="string">"no request"</span>)
+<a href=#1242 id=1242 data-nosnippet>1242</a>                .is_none()
+<a href=#1243 id=1243 data-nosnippet>1243</a>        );
+<a href=#1244 id=1244 data-nosnippet>1244</a>        <span class="macro">assert_eq!</span>(provider.requested_tiles().len(), <span class="number">1</span>);
+<a href=#1245 id=1245 data-nosnippet>1245</a>
+<a href=#1246 id=1246 data-nosnippet>1246</a>        <span class="comment">// Outside the declared bounds no request is made either.
+<a href=#1247 id=1247 data-nosnippet>1247</a>        </span><span class="kw">let </span>bounded_style = vector_tile_style_from_json(
+<a href=#1248 id=1248 data-nosnippet>1248</a>            <span class="string">r#"{
+<a href=#1249 id=1249 data-nosnippet>1249</a>                "version": 8,
+<a href=#1250 id=1250 data-nosnippet>1250</a>                "sources": {
+<a href=#1251 id=1251 data-nosnippet>1251</a>                    "base": { "type": "vector", "bounds": [0.0, 0.0, 1.0, 1.0] }
+<a href=#1252 id=1252 data-nosnippet>1252</a>                },
+<a href=#1253 id=1253 data-nosnippet>1253</a>                "layers": [{ "id": "roads", "type": "line", "source": "base", "source-layer": "transportation_name" }]
+<a href=#1254 id=1254 data-nosnippet>1254</a>            }"#</span>,
+<a href=#1255 id=1255 data-nosnippet>1255</a>        )
+<a href=#1256 id=1256 data-nosnippet>1256</a>        .expect(<span class="string">"the bounded style compiles"</span>);
+<a href=#1257 id=1257 data-nosnippet>1257</a>        <span class="kw">let </span>bounded_bindings =
+<a href=#1258 id=1258 data-nosnippet>1258</a>            StyleSourceBindings::new().with_vector_source(VectorSourceBinding::new(
+<a href=#1259 id=1259 data-nosnippet>1259</a>                <span class="string">"base"</span>,
+<a href=#1260 id=1260 data-nosnippet>1260</a>                <span class="string">"fixture"</span>,
+<a href=#1261 id=1261 data-nosnippet>1261</a>                Arc::clone(<span class="kw-2">&amp;</span>provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
+<a href=#1262 id=1262 data-nosnippet>1262</a>            ));
+<a href=#1263 id=1263 data-nosnippet>1263</a>        <span class="kw">let </span>bounded = bounded_bindings.bind_style(<span class="kw-2">&amp;</span>bounded_style);
+<a href=#1264 id=1264 data-nosnippet>1264</a>        <span class="kw">let </span>bounded_source = bounded
+<a href=#1265 id=1265 data-nosnippet>1265</a>            .vector_sources
+<a href=#1266 id=1266 data-nosnippet>1266</a>            .get(<span class="string">"base"</span>)
+<a href=#1267 id=1267 data-nosnippet>1267</a>            .expect(<span class="string">"the source binds"</span>);
+<a href=#1268 id=1268 data-nosnippet>1268</a>        <span class="macro">assert!</span>(
+<a href=#1269 id=1269 data-nosnippet>1269</a>            bounded_source
+<a href=#1270 id=1270 data-nosnippet>1270</a>                .fetch_tile(requested_tile_key)
+<a href=#1271 id=1271 data-nosnippet>1271</a>                .<span class="kw">await
+<a href=#1272 id=1272 data-nosnippet>1272</a>                </span>.expect(<span class="string">"no request"</span>)
+<a href=#1273 id=1273 data-nosnippet>1273</a>                .is_none()
+<a href=#1274 id=1274 data-nosnippet>1274</a>        );
+<a href=#1275 id=1275 data-nosnippet>1275</a>        <span class="macro">assert_eq!</span>(provider.requested_tiles().len(), <span class="number">1</span>);
+<a href=#1276 id=1276 data-nosnippet>1276</a>    }
+<a href=#1277 id=1277 data-nosnippet>1277</a>
+<a href=#1278 id=1278 data-nosnippet>1278</a>    <span class="attr">#[tokio::test]
+<a href=#1279 id=1279 data-nosnippet>1279</a>    </span><span class="kw">async fn </span>a_style_raster_layer_routes_to_the_raster_scheduler_not_the_vector_frame() {
+<a href=#1280 id=1280 data-nosnippet>1280</a>        <span class="kw">let </span>style = vector_tile_style_from_json(
+<a href=#1281 id=1281 data-nosnippet>1281</a>            <span class="string">r#"{
+<a href=#1282 id=1282 data-nosnippet>1282</a>                "version": 8,
+<a href=#1283 id=1283 data-nosnippet>1283</a>                "sources": {
+<a href=#1284 id=1284 data-nosnippet>1284</a>                    "imagery": { "type": "raster", "minzoom": 0, "maxzoom": 20 },
+<a href=#1285 id=1285 data-nosnippet>1285</a>                    "base": { "type": "vector" }
+<a href=#1286 id=1286 data-nosnippet>1286</a>                },
+<a href=#1287 id=1287 data-nosnippet>1287</a>                "layers": [
+<a href=#1288 id=1288 data-nosnippet>1288</a>                    { "id": "imagery", "type": "raster", "source": "imagery" },
+<a href=#1289 id=1289 data-nosnippet>1289</a>                    { "id": "water", "type": "fill", "source": "base", "source-layer": "water" }
+<a href=#1290 id=1290 data-nosnippet>1290</a>                ]
+<a href=#1291 id=1291 data-nosnippet>1291</a>            }"#</span>,
+<a href=#1292 id=1292 data-nosnippet>1292</a>        )
+<a href=#1293 id=1293 data-nosnippet>1293</a>        .expect(<span class="string">"the style compiles"</span>);
+<a href=#1294 id=1294 data-nosnippet>1294</a>        <span class="kw">let </span>raster_provider = RecordingRasterProvider::new();
+<a href=#1295 id=1295 data-nosnippet>1295</a>        <span class="kw">let </span>vector_provider = RecordingVectorProvider::new(<span class="string">"fixture"</span>, <span class="string">"Fixture data"</span>);
+<a href=#1296 id=1296 data-nosnippet>1296</a>        <span class="kw">let </span>bindings = StyleSourceBindings::new()
+<a href=#1297 id=1297 data-nosnippet>1297</a>            .with_raster_source(RasterSourceBinding::new(
+<a href=#1298 id=1298 data-nosnippet>1298</a>                <span class="string">"imagery"</span>,
+<a href=#1299 id=1299 data-nosnippet>1299</a>                <span class="string">"fixture-raster"</span>,
+<a href=#1300 id=1300 data-nosnippet>1300</a>                Arc::clone(<span class="kw-2">&amp;</span>raster_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>RasterTileProvider&gt;,
+<a href=#1301 id=1301 data-nosnippet>1301</a>                RasterImageFormat::Png,
+<a href=#1302 id=1302 data-nosnippet>1302</a>                RasterTileResolution::Standard,
+<a href=#1303 id=1303 data-nosnippet>1303</a>            ))
+<a href=#1304 id=1304 data-nosnippet>1304</a>            .with_vector_source(VectorSourceBinding::new(
+<a href=#1305 id=1305 data-nosnippet>1305</a>                <span class="string">"base"</span>,
+<a href=#1306 id=1306 data-nosnippet>1306</a>                <span class="string">"fixture"</span>,
+<a href=#1307 id=1307 data-nosnippet>1307</a>                Arc::clone(<span class="kw-2">&amp;</span>vector_provider) <span class="kw">as </span>Arc&lt;<span class="kw">dyn </span>VectorTileProvider&gt;,
+<a href=#1308 id=1308 data-nosnippet>1308</a>            ));
+<a href=#1309 id=1309 data-nosnippet>1309</a>        <span class="kw">let </span>bound = bindings.bind_style(<span class="kw-2">&amp;</span>style);
+<a href=#1310 id=1310 data-nosnippet>1310</a>        <span class="kw">let </span>requests = raster_layer_requests(<span class="kw-2">&amp;</span>bound, <span class="kw-2">&amp;</span>[FIXTURE_TILE_KEY], <span class="number">14.0</span>);
+<a href=#1311 id=1311 data-nosnippet>1311</a>        <span class="macro">assert_eq!</span>(requests.len(), <span class="number">1</span>);
+<a href=#1312 id=1312 data-nosnippet>1312</a>        <span class="macro">assert_eq!</span>(requests[<span class="number">0</span>].layer_id, <span class="string">"imagery"</span>);
+<a href=#1313 id=1313 data-nosnippet>1313</a>        <span class="macro">assert_eq!</span>(requests[<span class="number">0</span>].source_id, <span class="string">"imagery"</span>);
+<a href=#1314 id=1314 data-nosnippet>1314</a>        <span class="macro">assert_eq!</span>(requests[<span class="number">0</span>].tile_keys, [FIXTURE_TILE_KEY]);
+<a href=#1315 id=1315 data-nosnippet>1315</a>
+<a href=#1316 id=1316 data-nosnippet>1316</a>        <span class="kw">let </span>raster_binding = Arc::clone(
+<a href=#1317 id=1317 data-nosnippet>1317</a>            bound
+<a href=#1318 id=1318 data-nosnippet>1318</a>                .raster_sources
+<a href=#1319 id=1319 data-nosnippet>1319</a>                .get(<span class="string">"imagery"</span>)
+<a href=#1320 id=1320 data-nosnippet>1320</a>                .expect(<span class="string">"the raster source binds"</span>),
+<a href=#1321 id=1321 data-nosnippet>1321</a>        );
+<a href=#1322 id=1322 data-nosnippet>1322</a>        <span class="kw">let </span>raster_source: Arc&lt;<span class="kw">dyn </span>RasterTileProvider&gt; = raster_binding;
+<a href=#1323 id=1323 data-nosnippet>1323</a>        <span class="kw">let </span><span class="kw-2">mut </span>scheduler = TileScheduler::new(
+<a href=#1324 id=1324 data-nosnippet>1324</a>            raster_source,
+<a href=#1325 id=1325 data-nosnippet>1325</a>            TileTexturePool::new(<span class="number">0</span>),
+<a href=#1326 id=1326 data-nosnippet>1326</a>            RasterImageFormat::Png,
+<a href=#1327 id=1327 data-nosnippet>1327</a>            RasterTileResolution::Standard,
+<a href=#1328 id=1328 data-nosnippet>1328</a>            <span class="number">4</span>,
+<a href=#1329 id=1329 data-nosnippet>1329</a>        );
+<a href=#1330 id=1330 data-nosnippet>1330</a>        scheduler.prepare_frame(<span class="kw-2">&amp;</span>requests[<span class="number">0</span>].tile_keys).<span class="kw">await</span>;
+<a href=#1331 id=1331 data-nosnippet>1331</a>        <span class="macro">assert_eq!</span>(raster_provider.fetch_count(), <span class="number">1</span>);
+<a href=#1332 id=1332 data-nosnippet>1332</a>        <span class="macro">assert!</span>(vector_provider.requested_tiles().is_empty());
+<a href=#1333 id=1333 data-nosnippet>1333</a>    }
+<a href=#1334 id=1334 data-nosnippet>1334</a>
+<a href=#1335 id=1335 data-nosnippet>1335</a>    <span class="attr">#[test]
+<a href=#1336 id=1336 data-nosnippet>1336</a>    </span><span class="kw">fn </span>flipped_tile_rows_and_bounds_use_the_web_mercator_grid() {
+<a href=#1337 id=1337 data-nosnippet>1337</a>        <span class="macro">assert_eq!</span>(flipped_tile_row(<span class="number">0</span>, <span class="number">0</span>), <span class="number">0</span>);
+<a href=#1338 id=1338 data-nosnippet>1338</a>        <span class="macro">assert_eq!</span>(flipped_tile_row(<span class="number">0</span>, <span class="number">1</span>), <span class="number">1</span>);
+<a href=#1339 id=1339 data-nosnippet>1339</a>        <span class="macro">assert_eq!</span>(flipped_tile_row(<span class="number">2</span>, <span class="number">5</span>), <span class="number">29</span>);
+<a href=#1340 id=1340 data-nosnippet>1340</a>        <span class="kw">let </span>bounds = tile_geographic_bounds(TileKey::new(<span class="number">0</span>, <span class="number">0</span>, <span class="number">1</span>).expect(<span class="string">"valid"</span>));
+<a href=#1341 id=1341 data-nosnippet>1341</a>        <span class="kw">let </span>[west, south, east, north] = bounds;
+<a href=#1342 id=1342 data-nosnippet>1342</a>        <span class="macro">assert!</span>((west - -<span class="number">180.0</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#1343 id=1343 data-nosnippet>1343</a>        <span class="macro">assert!</span>((east - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#1344 id=1344 data-nosnippet>1344</a>        <span class="macro">assert!</span>(north &gt; south);
+<a href=#1345 id=1345 data-nosnippet>1345</a>        <span class="macro">assert!</span>((north - <span class="number">85.051_128_779_806_59</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#1346 id=1346 data-nosnippet>1346</a>        <span class="macro">assert!</span>((south - <span class="number">0.0</span>).abs() &lt; <span class="number">1e-9</span>);
+<a href=#1347 id=1347 data-nosnippet>1347</a>    }
+<a href=#1348 id=1348 data-nosnippet>1348</a>}
 </code></pre></div></section></main></body></html>

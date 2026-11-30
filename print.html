@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a4bde3ad.js";
+            window.path_to_searchindex_js = "searchindex-9e2e01db.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-61fb7536.js"></script>
@@ -765,7 +765,7 @@ release, then add it to your project. <a href="#your-first-map">Your first
 map</a> has the exact steps for Android, iOS, React Native, and
 WebAssembly.</li>
 <li><strong>Create the SDK and register a provider.</strong> <code>MapSdk</code> starts with no
-providers. Apply a credential with <code>setProviderCredential</code>, or register a
+providers. Apply a credential with <code>configureProviderSet</code>, or register a
 URL-template base map. Calls into an unregistered contract throw
 <code>ProviderNotConfigured</code>.</li>
 <li><strong>Open the map and set the camera.</strong> Give the map view an SDK instance and a
@@ -1331,16 +1331,21 @@ come from the same-origin <code>/tiles/{zoom}_{tileX}_{tileY}.png</code> path. I
 <code>initialize()</code> fails without WebGPU, show a degradation message naming
 <code>navigator.gpu</code> and the MDN compatibility table; never sniff the user agent.</p>
 <h3 id="open-the-map-3"><a class="header" href="#open-the-map-3">Open the map</a></h3>
-<pre><code class="language-js">const mapCamera = new MapCamera(38.5766, -121.4944, 12.0, 0.0, 0.0);
+<pre><code class="language-js">const mapCamera = new MapCamera(
+  { latitude: 38.5766, longitude: -121.4944 },
+  12.0,
+  0.0,
+  0.0,
+);
 const fieldOfViewDegrees = 60.0;
 const frameStatistics = await mapView.renderFrame(mapCamera, fieldOfViewDegrees);
 </code></pre>
 <p><code>renderFrame</code> takes the camera by value, so build a fresh <code>MapCamera</code> for each
 changed pose; native views pump their own frames. The camera also projects and
 unprojects without rendering: <code>projectToScreen</code>, <code>screenToGroundCoordinate</code> and
-<code>visibleTileKeys</code> return plain objects with lower-camel-case fields. The free
-functions <code>panCameraByScreenPixels</code>, <code>zoomCameraByLevelsAroundScreenPoint</code> and
-<code>rotateCameraByDegreesAroundScreenPoint</code> are the gesture equivalents.</p>
+<code>visibleTileKeys</code> return plain objects with lower-camel-case fields. The
+gesture equivalents are camera methods: <code>panByScreenPixels</code>,
+<code>zoomByLevelsAroundScreenPoint</code> and <code>rotateByDegreesAroundScreenPoint</code>.</p>
 </div>
 
 </div>
@@ -1395,8 +1400,9 @@ provider that supports the choice restores it.</p>
 </table>
 </div>
 <p>On Android, iOS and React Native, a capability read that fails because no
-routing provider is installed disables both mode choices and Shortest with the
-contract’s sentence, <code>no 'RoutingProvider' provider is configured</code>.</p>
+routing provider is installed disables both mode choices and Shortest, with
+the reference application’s sentence <code>no 'RoutingProvider' provider is configured</code>. The SDK error the application maps reads
+<code>no provider configured for RoutingProvider</code>.</p>
 <h2 id="the-calls"><a class="header" href="#the-calls">The calls</a></h2>
 <p><code>forwardGeocode</code> returns every candidate, most likely first; <code>suggest</code> returns
 completions while the user types; <code>search</code> returns full results for a settled
@@ -1658,8 +1664,8 @@ const plannedRoute = await mapSdk.calculateRoute(
 <code>geocodeQuality</code>; <code>suggest</code> and <code>search</code> are the completion and search calls.
 <code>calculateRoute</code> takes the contract’s <code>RouteOptions</code> record: transport mode,
 strategy, unit system and the features to avoid.</p>
-<pre><code class="language-js">/** @type {any} */
-const plannedRoute = route;
+<pre><code class="language-js">import { MapCamera } from './web/rustic_maps_bg.js';
+
 const viewportWidthPixels = window.innerWidth;
 const viewportHeightPixels = window.innerHeight;
 const topInsetPixels = 48.0;
@@ -1668,25 +1674,25 @@ const bottomInsetPixels = 96.0;
 const leftInsetPixels = 224.0;
 const maximumZoomLevel = 22.0;
 
-const fittedCamera = MapCamera.fittingBounds(
-  plannedRoute.boundingBox.southWest.latitude,
-  plannedRoute.boundingBox.southWest.longitude,
-  plannedRoute.boundingBox.northEast.latitude,
-  plannedRoute.boundingBox.northEast.longitude,
-  viewportWidthPixels,
-  viewportHeightPixels,
-  topInsetPixels,
-  rightInsetPixels,
-  bottomInsetPixels,
-  leftInsetPixels,
+const fittedCamera = MapCamera.fitBounds(
+  plannedRoute.boundingBox,
+  {
+    widthPixels: viewportWidthPixels,
+    heightPixels: viewportHeightPixels,
+  },
+  {
+    top: topInsetPixels,
+    right: rightInsetPixels,
+    bottom: bottomInsetPixels,
+    left: leftInsetPixels,
+  },
   maximumZoomLevel,
 );
 </code></pre>
 <p>A refused fit throws the reason; keep the previous camera. Build one
 route-polyline overlay from the planned geometry; the browser descriptor
 spells the color field <code>color</code>.</p>
-<pre><code class="language-js">const plannedRoute = route;
-const routeOverlay = {
+<pre><code class="language-js">const routeOverlay = {
   kind: 'routePolyline',
   coordinates: plannedRoute.legs.flatMap(
     (leg) =&gt; leg.steps.flatMap((step) =&gt; step.shape),
@@ -2358,6 +2364,10 @@ smoothed course, centre the camera on each fix at follow zoom 15, and stop the s
 and clear the layer when the control is turned off. A denied permission, a disabled
 service, an unavailable source and a timeout read the same words on every platform.</p>
 <h2 id="android-1"><a class="header" href="#android-1">Android</a></h2>
+<p>Declare the permission in <code>AndroidManifest.xml</code> first. Without the declaration the
+system refuses every runtime request, and <code>start()</code> reports the refusal.</p>
+<pre><code class="language-xml">&lt;uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" /&gt;
+</code></pre>
 <pre><code class="language-kotlin">import com.rusticmaps.sdk.DeviceLocationSource
 import uniffi.rustic_maps.LocationIndicatorState
 import uniffi.rustic_maps.LocationIndicatorStyle
@@ -2392,6 +2402,8 @@ if (!deviceLocationSource.start()) {
 deviceLocationSource.stop()
 </code></pre>
 <h2 id="ios-1"><a class="header" href="#ios-1">iOS</a></h2>
+<p>Add <code>NSLocationWhenInUseUsageDescription</code> to the app’s <code>Info.plist</code>; the source raises
+the when-in-use prompt from <code>requestWhenInUseAuthorization()</code>.</p>
 <!-- docs-snippet: skip — the snippet uses the MapNativeCoreUI view's location layer and its DeviceLocationSource, which the contract-only Swift snippet check does not mirror. -->
 <pre><code class="language-swift">import MapNativeCoreUI
 import RusticMapsSDK
@@ -2415,7 +2427,6 @@ let deviceLocationSource = DeviceLocationSource(
         )
     }
 )
-// The Info.plist declares NSLocationWhenInUseUsageDescription.
 deviceLocationSource.requestWhenInUseAuthorization()
 deviceLocationSource.start()
 // Later:
@@ -2436,8 +2447,10 @@ if (started) {
 const sourceStatus = await sdk.deviceLocationSourceStatus();
 await sdk.stopDeviceLocation();
 </code></pre>
-<p>Ask for the Android runtime permission with <code>PermissionsAndroid</code> before
-<code>startDeviceLocation</code>; iOS raises the authorization prompt from the source.</p>
+<p>The Android manifest declares <code>ACCESS_FINE_LOCATION</code> and the iOS <code>Info.plist</code> carries
+<code>NSLocationWhenInUseUsageDescription</code>. Ask for the Android runtime permission with
+<code>PermissionsAndroid</code> before <code>startDeviceLocation</code>; iOS raises the authorization prompt
+from the source.</p>
 <h2 id="webassembly-1"><a class="header" href="#webassembly-1">WebAssembly</a></h2>
 <pre><code class="language-ts">import { PositionController, PositionSourceError } from './web/rustic_maps.js';
 
@@ -4734,7 +4747,7 @@ notices</a> with your distribution.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="third-party-notices"><a class="header" href="#third-party-notices">Third-Party Notices</a></h1>
 <p>Generated by <code>scripts/generate-third-party-notices</code> from the workspace dependency graph (<code>Cargo.toml</code> manifests + <code>Cargo.lock</code>, via <code>cargo metadata --offline</code> — no network access). License identities are additionally gated by <code>cargo-deny</code> (<code>deny.toml</code>). <strong>Regenerate and commit this file whenever any dependency changes.</strong> Output is deterministic, so a re-run on an unchanged graph is a byte-identical no-op.</p>
-<p>This file lists the third-party <em>software</em> the workspace depends on: 430 registry packages (373 reachable through normal dependency edges, 57 test/dev-only). The first-party workspace crates are not listed here; they carry the SDK’s own license (MIT OR Apache-2.0, see <code>Cargo.toml</code>).</p>
+<p>This file lists the third-party <em>software</em> the workspace depends on: 422 registry packages (362 reachable through normal dependency edges, 60 test/dev-only). The first-party workspace crates are not listed here; they carry the SDK’s own license (MIT OR Apache-2.0, see <code>Cargo.toml</code>).</p>
 <h2 id="map-data-attribution"><a class="header" href="#map-data-attribution">Map-data attribution</a></h2>
 <p>Separate from the software above: map imagery © MapQuest; map data © OpenStreetMap contributors, licensed under the Open Database License (ODbL). Every reference app renders this attribution in-app from the shared provider registry descriptors (<code>platform/providers.json</code>; the web playground reads the same file). Integrators must keep this attribution visible in their own apps and reproduce this notices file with their distribution.</p>
 <h2 id="license-summary"><a class="header" href="#license-summary">License summary</a></h2>
@@ -4752,9 +4765,9 @@ notices</a> with your distribution.</p>
 <tr><td><code>Apache-2.0 AND ISC</code></td><td>1</td></tr>
 <tr><td><code>Apache-2.0 OR BSL-1.0</code></td><td>1</td></tr>
 <tr><td><code>Apache-2.0 OR ISC OR MIT</code></td><td>3</td></tr>
-<tr><td><code>Apache-2.0 OR MIT</code></td><td>23</td></tr>
+<tr><td><code>Apache-2.0 OR MIT</code></td><td>24</td></tr>
 <tr><td><code>Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT</code></td><td>5</td></tr>
-<tr><td><code>Apache-2.0/MIT</code></td><td>4</td></tr>
+<tr><td><code>Apache-2.0/MIT</code></td><td>2</td></tr>
 <tr><td><code>BSD-2-Clause OR Apache-2.0 OR MIT</code></td><td>2</td></tr>
 <tr><td><code>BSD-3-Clause</code></td><td>1</td></tr>
 <tr><td><code>BSD-3-Clause OR Apache-2.0</code></td><td>2</td></tr>
@@ -4764,18 +4777,18 @@ notices</a> with your distribution.</p>
 <tr><td><code>ISC AND (Apache-2.0 OR ISC)</code></td><td>1</td></tr>
 <tr><td><code>ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)</code></td><td>1</td></tr>
 <tr><td><code>MIT</code></td><td>78</td></tr>
-<tr><td><code>MIT OR Apache-2.0</code></td><td>217</td></tr>
+<tr><td><code>MIT OR Apache-2.0</code></td><td>206</td></tr>
 <tr><td><code>MIT OR Apache-2.0 OR LGPL-2.1-or-later</code></td><td>1</td></tr>
 <tr><td><code>MIT OR Apache-2.0 OR Zlib</code></td><td>3</td></tr>
 <tr><td><code>MIT OR Zlib OR Apache-2.0</code></td><td>2</td></tr>
-<tr><td><code>MIT/Apache-2.0</code></td><td>18</td></tr>
+<tr><td><code>MIT/Apache-2.0</code></td><td>19</td></tr>
 <tr><td><code>MPL-2.0</code></td><td>10</td></tr>
 <tr><td><code>Unicode-3.0</code></td><td>18</td></tr>
-<tr><td><code>Unlicense OR MIT</code></td><td>6</td></tr>
+<tr><td><code>Unlicense OR MIT</code></td><td>9</td></tr>
 <tr><td><code>Unlicense/MIT</code></td><td>2</td></tr>
 <tr><td><code>Zlib</code></td><td>3</td></tr>
 <tr><td><code>Zlib OR Apache-2.0 OR MIT</code></td><td>9</td></tr>
-<tr><td><strong>Total</strong></td><td><strong>430</strong></td></tr>
+<tr><td><strong>Total</strong></td><td><strong>422</strong></td></tr>
 </tbody>
 </table>
 </div>
@@ -4880,7 +4893,7 @@ notices</a> with your distribution.</p>
 </tbody>
 </table>
 </div>
-<h3 id="apache-20-or-mit-23-packages"><a class="header" href="#apache-20-or-mit-23-packages"><code>Apache-2.0 OR MIT</code> (23 package(s))</a></h3>
+<h3 id="apache-20-or-mit-24-packages"><a class="header" href="#apache-20-or-mit-24-packages"><code>Apache-2.0 OR MIT</code> (24 package(s))</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -4894,7 +4907,8 @@ notices</a> with your distribution.</p>
 <tr><td><code>bit-vec†</code></td><td>0.10.1</td><td><a href="https://github.com/contain-rs/bit-vec">https://github.com/contain-rs/bit-vec</a></td></tr>
 <tr><td><code>bit-vec</code></td><td>0.9.1</td><td><a href="https://github.com/contain-rs/bit-vec">https://github.com/contain-rs/bit-vec</a></td></tr>
 <tr><td><code>const-oid</code></td><td>0.10.2</td><td><a href="https://github.com/RustCrypto/formats/tree/master/const-oid">https://github.com/RustCrypto/formats/tree/master/const-oid</a></td></tr>
-<tr><td><code>criterion†</code></td><td>0.5.1</td><td><a href="https://bheisler.github.io/criterion.rs/book/index.html">https://bheisler.github.io/criterion.rs/book/index.html</a></td></tr>
+<tr><td><code>criterion†</code></td><td>0.8.2</td><td><a href="https://criterion-rs.github.io/book/index.html">https://criterion-rs.github.io/book/index.html</a></td></tr>
+<tr><td><code>criterion-plot†</code></td><td>0.8.2</td><td><a href="https://github.com/criterion-rs/criterion.rs">https://github.com/criterion-rs/criterion.rs</a></td></tr>
 <tr><td><code>equivalent</code></td><td>1.0.3</td><td><a href="https://github.com/indexmap-rs/equivalent">https://github.com/indexmap-rs/equivalent</a></td></tr>
 <tr><td><code>fastrand</code></td><td>2.5.0</td><td><a href="https://github.com/smol-rs/fastrand">https://github.com/smol-rs/fastrand</a></td></tr>
 <tr><td><code>idna_adapter</code></td><td>1.2.2</td><td><a href="https://docs.rs/crate/idna_adapter/latest">https://docs.rs/crate/idna_adapter/latest</a></td></tr>
@@ -4930,16 +4944,14 @@ notices</a> with your distribution.</p>
 </table>
 </div>
 <p>† development/test-only dependency: compiled inside this repository’s own test harnesses, but not linked into a published SDK artifact.</p>
-<h3 id="apache-20mit-4-packages"><a class="header" href="#apache-20mit-4-packages"><code>Apache-2.0/MIT</code> (4 package(s))</a></h3>
+<h3 id="apache-20mit-2-packages"><a class="header" href="#apache-20mit-2-packages"><code>Apache-2.0/MIT</code> (2 package(s))</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Package</th><th>Version</th><th>Homepage</th></tr>
 </thead>
 <tbody>
-<tr><td><code>cesu8</code></td><td>1.1.0</td><td><a href="https://github.com/emk/cesu8-rs">https://github.com/emk/cesu8-rs</a></td></tr>
 <tr><td><code>console_error_panic_hook</code></td><td>0.1.7</td><td><a href="https://github.com/rustwasm/console_error_panic_hook">https://github.com/rustwasm/console_error_panic_hook</a></td></tr>
-<tr><td><code>pollster</code></td><td>0.4.0</td><td><a href="https://github.com/zesterer/pollster">https://github.com/zesterer/pollster</a></td></tr>
 <tr><td><code>rustc-hash</code></td><td>1.1.0</td><td><a href="https://github.com/rust-lang-nursery/rustc-hash">https://github.com/rust-lang-nursery/rustc-hash</a></td></tr>
 </tbody>
 </table>
@@ -5045,6 +5057,7 @@ notices</a> with your distribution.</p>
 <tr><th>Package</th><th>Version</th><th>Homepage</th></tr>
 </thead>
 <tbody>
+<tr><td><code>alloca†</code></td><td>0.4.0</td><td><a href="https://github.com/playXE/alloca-rs">https://github.com/playXE/alloca-rs</a></td></tr>
 <tr><td><code>block2</code></td><td>0.6.2</td><td><a href="https://github.com/madsmtm/objc2">https://github.com/madsmtm/objc2</a></td></tr>
 <tr><td><code>bytes</code></td><td>1.12.1</td><td><a href="https://github.com/tokio-rs/bytes">https://github.com/tokio-rs/bytes</a></td></tr>
 <tr><td><code>cargo_metadata</code></td><td>0.19.2</td><td><a href="https://github.com/oli-obk/cargo_metadata">https://github.com/oli-obk/cargo_metadata</a></td></tr>
@@ -5052,18 +5065,18 @@ notices</a> with your distribution.</p>
 <tr><td><code>combine</code></td><td>4.6.9</td><td><a href="https://github.com/Marwes/combine">https://github.com/Marwes/combine</a></td></tr>
 <tr><td><code>crunchy</code></td><td>0.2.4</td><td><a href="https://github.com/eira-fransham/crunchy">https://github.com/eira-fransham/crunchy</a></td></tr>
 <tr><td><code>dlib</code></td><td>0.5.3</td><td><a href="https://github.com/elinorbgr/dlib">https://github.com/elinorbgr/dlib</a></td></tr>
-<tr><td><code>everymap-core</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-google</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-here</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-mapbox</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-mapquest</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-osrm</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-photon</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-radar</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-tomtom</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-url-template-raster</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-url-template-vector</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
-<tr><td><code>everymap-providers-valhalla</code></td><td>0.4.7</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-core</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-google</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-here</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-mapbox</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-mapquest</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-osrm</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-photon</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-radar</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-tomtom</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-url-template-raster</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-url-template-vector</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
+<tr><td><code>everymap-providers-valhalla</code></td><td>0.6.0</td><td><a href="https://github.com/angoratek/everymap-rs">https://github.com/angoratek/everymap-rs</a></td></tr>
 <tr><td><code>flexpolyline</code></td><td>1.0.0</td><td><a href="https://github.com/heremaps/flexible-polyline.git">https://github.com/heremaps/flexible-polyline.git</a></td></tr>
 <tr><td><code>fs_extra†</code></td><td>1.3.0</td><td><a href="https://github.com/webdesus/fs_extra">https://github.com/webdesus/fs_extra</a></td></tr>
 <tr><td><code>goblin</code></td><td>0.8.2</td><td><a href="https://github.com/m4b/goblin">https://github.com/m4b/goblin</a></td></tr>
@@ -5072,9 +5085,8 @@ notices</a> with your distribution.</p>
 <tr><td><code>http-body-util</code></td><td>0.1.5</td><td><a href="https://github.com/hyperium/http-body">https://github.com/hyperium/http-body</a></td></tr>
 <tr><td><code>hyper</code></td><td>1.12.0</td><td><a href="https://hyper.rs">https://hyper.rs</a></td></tr>
 <tr><td><code>hyper-util</code></td><td>0.1.21</td><td><a href="https://hyper.rs">https://hyper.rs</a></td></tr>
-<tr><td><code>is-terminal†</code></td><td>0.4.17</td><td><a href="https://github.com/sunfishcode/is-terminal">https://github.com/sunfishcode/is-terminal</a></td></tr>
 <tr><td><code>libm</code></td><td>0.2.16</td><td><a href="https://github.com/rust-lang/compiler-builtins">https://github.com/rust-lang/compiler-builtins</a></td></tr>
-<tr><td><code>libsqlite3-sys</code></td><td>0.39.1</td><td><a href="https://github.com/rusqlite/rusqlite">https://github.com/rusqlite/rusqlite</a></td></tr>
+<tr><td><code>libsqlite3-sys</code></td><td>0.40.0</td><td><a href="https://github.com/rusqlite/rusqlite">https://github.com/rusqlite/rusqlite</a></td></tr>
 <tr><td><code>mio</code></td><td>1.2.4</td><td><a href="https://github.com/tokio-rs/mio">https://github.com/tokio-rs/mio</a></td></tr>
 <tr><td><code>nom</code></td><td>7.1.3</td><td><a href="https://github.com/Geal/nom">https://github.com/Geal/nom</a></td></tr>
 <tr><td><code>objc2</code></td><td>0.6.5</td><td><a href="https://github.com/madsmtm/objc2">https://github.com/madsmtm/objc2</a></td></tr>
@@ -5089,17 +5101,17 @@ notices</a> with your distribution.</p>
 <tr><td><code>protobuf-codegen†</code></td><td>3.7.2</td><td><a href="https://github.com/stepancheg/rust-protobuf/">https://github.com/stepancheg/rust-protobuf/</a></td></tr>
 <tr><td><code>protobuf-parse†</code></td><td>3.7.2</td><td><a href="https://github.com/stepancheg/rust-protobuf/tree/master/protobuf-parse/">https://github.com/stepancheg/rust-protobuf/tree/master/protobuf-parse/</a></td></tr>
 <tr><td><code>protobuf-support</code></td><td>3.7.2</td><td><a href="https://github.com/stepancheg/rust-protobuf/">https://github.com/stepancheg/rust-protobuf/</a></td></tr>
-<tr><td><code>r2d2_sqlite</code></td><td>0.36.0</td><td><a href="https://github.com/ivanceras/r2d2-sqlite">https://github.com/ivanceras/r2d2-sqlite</a></td></tr>
+<tr><td><code>r2d2_sqlite</code></td><td>0.37.2</td><td><a href="https://github.com/ivanceras/r2d2-sqlite">https://github.com/ivanceras/r2d2-sqlite</a></td></tr>
 <tr><td><code>redox_syscall</code></td><td>0.5.18</td><td><a href="https://gitlab.redox-os.org/redox-os/syscall">https://gitlab.redox-os.org/redox-os/syscall</a></td></tr>
-<tr><td><code>rsqlite-vfs</code></td><td>0.1.1</td><td>—</td></tr>
-<tr><td><code>rusqlite</code></td><td>0.41.1</td><td><a href="https://github.com/rusqlite/rusqlite">https://github.com/rusqlite/rusqlite</a></td></tr>
+<tr><td><code>rsqlite-vfs</code></td><td>0.2.0</td><td><a href="https://github.com/Spxg/sqlite-wasm-rs">https://github.com/Spxg/sqlite-wasm-rs</a></td></tr>
+<tr><td><code>rusqlite</code></td><td>0.42.0</td><td><a href="https://github.com/rusqlite/rusqlite">https://github.com/rusqlite/rusqlite</a></td></tr>
 <tr><td><code>schannel</code></td><td>0.1.30</td><td><a href="https://github.com/steffengy/schannel-rs">https://github.com/steffengy/schannel-rs</a></td></tr>
 <tr><td><code>scroll</code></td><td>0.12.0</td><td><a href="https://github.com/m4b/scroll">https://github.com/m4b/scroll</a></td></tr>
 <tr><td><code>scroll_derive</code></td><td>0.12.1</td><td><a href="https://github.com/m4b/scroll">https://github.com/m4b/scroll</a></td></tr>
 <tr><td><code>simd-adler32</code></td><td>0.3.10</td><td><a href="https://github.com/mcountryman/simd-adler32">https://github.com/mcountryman/simd-adler32</a></td></tr>
 <tr><td><code>slab</code></td><td>0.4.12</td><td><a href="https://github.com/tokio-rs/slab">https://github.com/tokio-rs/slab</a></td></tr>
 <tr><td><code>smawk</code></td><td>0.3.3</td><td><a href="https://github.com/mgeisler/smawk">https://github.com/mgeisler/smawk</a></td></tr>
-<tr><td><code>sqlite-wasm-rs</code></td><td>0.5.5</td><td><a href="https://github.com/Spxg/sqlite-wasm-rs">https://github.com/Spxg/sqlite-wasm-rs</a></td></tr>
+<tr><td><code>sqlite-wasm-rs</code></td><td>0.6.3</td><td><a href="https://github.com/Spxg/sqlite-wasm-rs">https://github.com/Spxg/sqlite-wasm-rs</a></td></tr>
 <tr><td><code>strsim</code></td><td>0.11.1</td><td><a href="https://github.com/rapidfuzz/strsim-rs">https://github.com/rapidfuzz/strsim-rs</a></td></tr>
 <tr><td><code>synstructure</code></td><td>0.14.0</td><td><a href="https://github.com/mystor/synstructure">https://github.com/mystor/synstructure</a></td></tr>
 <tr><td><code>textwrap</code></td><td>0.16.4</td><td><a href="https://github.com/mgeisler/textwrap">https://github.com/mgeisler/textwrap</a></td></tr>
@@ -5127,7 +5139,7 @@ notices</a> with your distribution.</p>
 </table>
 </div>
 <p>† development/test-only dependency: compiled inside this repository’s own test harnesses, but not linked into a published SDK artifact.</p>
-<h3 id="mit-or-apache-20-217-packages"><a class="header" href="#mit-or-apache-20-217-packages"><code>MIT OR Apache-2.0</code> (217 package(s))</a></h3>
+<h3 id="mit-or-apache-20-206-packages"><a class="header" href="#mit-or-apache-20-206-packages"><code>MIT OR Apache-2.0</code> (206 package(s))</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -5157,7 +5169,6 @@ notices</a> with your distribution.</p>
 <tr><td><code>cc†</code></td><td>1.10.0</td><td><a href="https://github.com/rust-lang/cc-rs">https://github.com/rust-lang/cc-rs</a></td></tr>
 <tr><td><code>cfg-if</code></td><td>1.0.5</td><td><a href="https://github.com/rust-lang/cfg-if">https://github.com/rust-lang/cfg-if</a></td></tr>
 <tr><td><code>chacha20</code></td><td>0.10.2</td><td><a href="https://github.com/RustCrypto/stream-ciphers">https://github.com/RustCrypto/stream-ciphers</a></td></tr>
-<tr><td><code>chrono</code></td><td>0.4.45</td><td><a href="https://github.com/chronotope/chrono">https://github.com/chronotope/chrono</a></td></tr>
 <tr><td><code>clap</code></td><td>4.6.7</td><td><a href="https://github.com/clap-rs/clap">https://github.com/clap-rs/clap</a></td></tr>
 <tr><td><code>clap_builder</code></td><td>4.6.7</td><td><a href="https://github.com/clap-rs/clap">https://github.com/clap-rs/clap</a></td></tr>
 <tr><td><code>clap_derive</code></td><td>4.6.7</td><td><a href="https://github.com/clap-rs/clap">https://github.com/clap-rs/clap</a></td></tr>
@@ -5179,8 +5190,8 @@ notices</a> with your distribution.</p>
 <tr><td><code>errno</code></td><td>0.3.14</td><td><a href="https://github.com/lambda-fairy/rust-errno">https://github.com/lambda-fairy/rust-errno</a></td></tr>
 <tr><td><code>fdeflate</code></td><td>0.3.7</td><td><a href="https://github.com/image-rs/fdeflate">https://github.com/image-rs/fdeflate</a></td></tr>
 <tr><td><code>find-msvc-tools†</code></td><td>0.1.15</td><td><a href="https://github.com/rust-lang/cc-rs">https://github.com/rust-lang/cc-rs</a></td></tr>
-<tr><td><code>flate2</code></td><td>1.1.10</td><td><a href="https://github.com/rust-lang/flate2-rs">https://github.com/rust-lang/flate2-rs</a></td></tr>
-<tr><td><code>form_urlencoded</code></td><td>1.2.2</td><td><a href="https://github.com/servo/rust-url">https://github.com/servo/rust-url</a></td></tr>
+<tr><td><code>flate2</code></td><td>1.1.11</td><td><a href="https://github.com/rust-lang/flate2-rs">https://github.com/rust-lang/flate2-rs</a></td></tr>
+<tr><td><code>form_urlencoded</code></td><td>1.2.3</td><td><a href="https://github.com/servo/rust-url">https://github.com/servo/rust-url</a></td></tr>
 <tr><td><code>fs4</code></td><td>1.1.0</td><td><a href="https://github.com/al8n/fs4">https://github.com/al8n/fs4</a></td></tr>
 <tr><td><code>futures</code></td><td>0.3.34</td><td><a href="https://rust-lang.github.io/futures-rs">https://rust-lang.github.io/futures-rs</a></td></tr>
 <tr><td><code>futures-channel</code></td><td>0.3.34</td><td><a href="https://rust-lang.github.io/futures-rs">https://rust-lang.github.io/futures-rs</a></td></tr>
@@ -5201,16 +5212,14 @@ notices</a> with your distribution.</p>
 <tr><td><code>hashbrown</code></td><td>0.17.1</td><td><a href="https://github.com/rust-lang/hashbrown">https://github.com/rust-lang/hashbrown</a></td></tr>
 <tr><td><code>hashlink</code></td><td>0.12.2</td><td><a href="https://github.com/djc/hashlink">https://github.com/djc/hashlink</a></td></tr>
 <tr><td><code>heck</code></td><td>0.5.0</td><td><a href="https://github.com/withoutboats/heck">https://github.com/withoutboats/heck</a></td></tr>
-<tr><td><code>hermit-abi†</code></td><td>0.5.3</td><td><a href="https://github.com/hermit-os/hermit-rs">https://github.com/hermit-os/hermit-rs</a></td></tr>
 <tr><td><code>home†</code></td><td>0.5.12</td><td><a href="https://github.com/rust-lang/cargo">https://github.com/rust-lang/cargo</a></td></tr>
 <tr><td><code>http</code></td><td>1.5.0</td><td><a href="https://github.com/hyperium/http">https://github.com/hyperium/http</a></td></tr>
 <tr><td><code>httparse</code></td><td>1.10.1</td><td><a href="https://github.com/seanmonstar/httparse">https://github.com/seanmonstar/httparse</a></td></tr>
 <tr><td><code>hybrid-array</code></td><td>0.4.15</td><td><a href="https://github.com/RustCrypto/hybrid-array">https://github.com/RustCrypto/hybrid-array</a></td></tr>
-<tr><td><code>iana-time-zone</code></td><td>0.1.65</td><td><a href="https://github.com/strawlab/iana-time-zone">https://github.com/strawlab/iana-time-zone</a></td></tr>
-<tr><td><code>iana-time-zone-haiku</code></td><td>0.1.2</td><td><a href="https://github.com/strawlab/iana-time-zone">https://github.com/strawlab/iana-time-zone</a></td></tr>
 <tr><td><code>idna</code></td><td>1.1.0</td><td><a href="https://github.com/servo/rust-url/">https://github.com/servo/rust-url/</a></td></tr>
 <tr><td><code>image</code></td><td>0.25.10</td><td><a href="https://github.com/image-rs/image">https://github.com/image-rs/image</a></td></tr>
 <tr><td><code>ipnet</code></td><td>2.12.2</td><td><a href="https://github.com/krisprice/ipnet">https://github.com/krisprice/ipnet</a></td></tr>
+<tr><td><code>itertools†</code></td><td>0.13.0</td><td><a href="https://github.com/rust-itertools/itertools">https://github.com/rust-itertools/itertools</a></td></tr>
 <tr><td><code>itoa</code></td><td>1.0.18</td><td><a href="https://github.com/dtolnay/itoa">https://github.com/dtolnay/itoa</a></td></tr>
 <tr><td><code>jni</code></td><td>0.22.4</td><td><a href="https://github.com/jni-rs/jni-rs">https://github.com/jni-rs/jni-rs</a></td></tr>
 <tr><td><code>jni-macros</code></td><td>0.22.4</td><td><a href="https://github.com/jni-rs/jni-rs">https://github.com/jni-rs/jni-rs</a></td></tr>
@@ -5238,6 +5247,7 @@ notices</a> with your distribution.</p>
 <tr><td><code>percent-encoding</code></td><td>2.3.2</td><td><a href="https://github.com/servo/rust-url/">https://github.com/servo/rust-url/</a></td></tr>
 <tr><td><code>pkg-config†</code></td><td>0.3.34</td><td><a href="https://github.com/rust-lang/pkg-config-rs">https://github.com/rust-lang/pkg-config-rs</a></td></tr>
 <tr><td><code>png</code></td><td>0.18.1</td><td><a href="https://github.com/image-rs/image-png">https://github.com/image-rs/image-png</a></td></tr>
+<tr><td><code>pollster</code></td><td>1.0.3</td><td><a href="https://github.com/zesterer/pollster">https://github.com/zesterer/pollster</a></td></tr>
 <tr><td><code>presser</code></td><td>0.3.1</td><td><a href="https://github.com/EmbarkStudios/presser">https://github.com/EmbarkStudios/presser</a></td></tr>
 <tr><td><code>proc-macro-crate†</code></td><td>3.5.0</td><td><a href="https://github.com/bkchr/proc-macro-crate">https://github.com/bkchr/proc-macro-crate</a></td></tr>
 <tr><td><code>proc-macro2</code></td><td>1.0.107</td><td><a href="https://github.com/dtolnay/proc-macro2">https://github.com/dtolnay/proc-macro2</a></td></tr>
@@ -5302,7 +5312,7 @@ notices</a> with your distribution.</p>
 <tr><td><code>typenum</code></td><td>1.20.1</td><td><a href="https://github.com/paholg/typenum">https://github.com/paholg/typenum</a></td></tr>
 <tr><td><code>unarray†</code></td><td>0.1.4</td><td><a href="https://github.com/cameron1024/unarray">https://github.com/cameron1024/unarray</a></td></tr>
 <tr><td><code>unicode-width</code></td><td>0.2.2</td><td><a href="https://github.com/unicode-rs/unicode-width">https://github.com/unicode-rs/unicode-width</a></td></tr>
-<tr><td><code>url</code></td><td>2.5.8</td><td><a href="https://github.com/servo/rust-url">https://github.com/servo/rust-url</a></td></tr>
+<tr><td><code>url</code></td><td>2.5.9</td><td><a href="https://github.com/servo/rust-url">https://github.com/servo/rust-url</a></td></tr>
 <tr><td><code>wasm-bindgen</code></td><td>0.2.129</td><td><a href="https://wasm-bindgen.github.io/wasm-bindgen">https://wasm-bindgen.github.io/wasm-bindgen</a></td></tr>
 <tr><td><code>wasm-bindgen-futures</code></td><td>0.4.79</td><td><a href="https://wasm-bindgen.github.io/wasm-bindgen/">https://wasm-bindgen.github.io/wasm-bindgen/</a></td></tr>
 <tr><td><code>wasm-bindgen-macro</code></td><td>0.2.129</td><td><a href="https://wasm-bindgen.github.io/wasm-bindgen/">https://wasm-bindgen.github.io/wasm-bindgen/</a></td></tr>
@@ -5310,7 +5320,7 @@ notices</a> with your distribution.</p>
 <tr><td><code>wasm-bindgen-shared</code></td><td>0.2.129</td><td><a href="https://wasm-bindgen.github.io/wasm-bindgen/">https://wasm-bindgen.github.io/wasm-bindgen/</a></td></tr>
 <tr><td><code>web-sys</code></td><td>0.3.106</td><td><a href="https://wasm-bindgen.github.io/wasm-bindgen/web-sys/index.html">https://wasm-bindgen.github.io/wasm-bindgen/web-sys/index.html</a></td></tr>
 <tr><td><code>web-time</code></td><td>1.1.0</td><td><a href="https://github.com/daxpedda/web-time">https://github.com/daxpedda/web-time</a></td></tr>
-<tr><td><code>wgpu</code></td><td>30.0.1</td><td><a href="https://wgpu.rs/">https://wgpu.rs/</a></td></tr>
+<tr><td><code>wgpu</code></td><td>30.0.2</td><td><a href="https://wgpu.rs/">https://wgpu.rs/</a></td></tr>
 <tr><td><code>wgpu-core</code></td><td>30.0.1</td><td><a href="https://wgpu.rs/">https://wgpu.rs/</a></td></tr>
 <tr><td><code>wgpu-core-deps-apple</code></td><td>30.0.1</td><td><a href="https://wgpu.rs/">https://wgpu.rs/</a></td></tr>
 <tr><td><code>wgpu-core-deps-emscripten</code></td><td>30.0.1</td><td><a href="https://wgpu.rs/">https://wgpu.rs/</a></td></tr>
@@ -5330,26 +5340,17 @@ notices</a> with your distribution.</p>
 <tr><td><code>windows-registry</code></td><td>0.6.1</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows-result</code></td><td>0.4.1</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows-strings</code></td><td>0.5.1</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows-sys</code></td><td>0.45.0</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows-sys</code></td><td>0.52.0</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows-sys</code></td><td>0.61.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows-targets</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows-targets</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows-threading</code></td><td>0.2.1</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_aarch64_gnullvm</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_aarch64_gnullvm</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_aarch64_msvc</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_aarch64_msvc</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_i686_gnu</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_i686_gnu</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_i686_gnullvm</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_i686_msvc</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_i686_msvc</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_x86_64_gnu</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_x86_64_gnu</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_x86_64_gnullvm</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_x86_64_gnullvm</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
-<tr><td><code>windows_x86_64_msvc</code></td><td>0.42.2</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 <tr><td><code>windows_x86_64_msvc</code></td><td>0.52.6</td><td><a href="https://github.com/microsoft/windows-rs">https://github.com/microsoft/windows-rs</a></td></tr>
 </tbody>
 </table>
@@ -5392,7 +5393,7 @@ notices</a> with your distribution.</p>
 </tbody>
 </table>
 </div>
-<h3 id="mitapache-20-18-packages"><a class="header" href="#mitapache-20-18-packages"><code>MIT/Apache-2.0</code> (18 package(s))</a></h3>
+<h3 id="mitapache-20-19-packages"><a class="header" href="#mitapache-20-19-packages"><code>MIT/Apache-2.0</code> (19 package(s))</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -5400,14 +5401,12 @@ notices</a> with your distribution.</p>
 </thead>
 <tbody>
 <tr><td><code>core_detect</code></td><td>1.0.0</td><td><a href="https://github.com/thomcc/core_detect">https://github.com/thomcc/core_detect</a></td></tr>
-<tr><td><code>criterion-plot†</code></td><td>0.5.0</td><td><a href="https://github.com/bheisler/criterion.rs">https://github.com/bheisler/criterion.rs</a></td></tr>
 <tr><td><code>fallible-iterator</code></td><td>0.3.0</td><td><a href="https://github.com/sfackler/rust-fallible-iterator">https://github.com/sfackler/rust-fallible-iterator</a></td></tr>
 <tr><td><code>fallible-streaming-iterator</code></td><td>0.1.9</td><td><a href="https://github.com/sfackler/fallible-streaming-iterator">https://github.com/sfackler/fallible-streaming-iterator</a></td></tr>
 <tr><td><code>fs-err</code></td><td>2.11.0</td><td><a href="https://github.com/andrewhickman/fs-err">https://github.com/andrewhickman/fs-err</a></td></tr>
-<tr><td><code>itertools†</code></td><td>0.10.5</td><td><a href="https://github.com/rust-itertools/itertools">https://github.com/rust-itertools/itertools</a></td></tr>
-<tr><td><code>jni</code></td><td>0.21.1</td><td><a href="https://github.com/jni-rs/jni-rs">https://github.com/jni-rs/jni-rs</a></td></tr>
 <tr><td><code>khronos-egl</code></td><td>6.0.0</td><td><a href="https://github.com/timothee-haudebourg/khronos-egl">https://github.com/timothee-haudebourg/khronos-egl</a></td></tr>
 <tr><td><code>minimal-lexical</code></td><td>0.2.1</td><td><a href="https://github.com/Alexhuszagh/minimal-lexical">https://github.com/Alexhuszagh/minimal-lexical</a></td></tr>
+<tr><td><code>page_size†</code></td><td>0.6.0</td><td><a href="https://github.com/Elzair/page_size_rs">https://github.com/Elzair/page_size_rs</a></td></tr>
 <tr><td><code>plain</code></td><td>0.2.3</td><td><a href="https://github.com/randomites/plain">https://github.com/randomites/plain</a></td></tr>
 <tr><td><code>quick-error†</code></td><td>1.2.3</td><td><a href="http://github.com/tailhook/quick-error">http://github.com/tailhook/quick-error</a></td></tr>
 <tr><td><code>r2d2</code></td><td>0.8.10</td><td><a href="https://github.com/sfackler/r2d2">https://github.com/sfackler/r2d2</a></td></tr>
@@ -5417,6 +5416,9 @@ notices</a> with your distribution.</p>
 <tr><td><code>vcpkg†</code></td><td>0.2.15</td><td><a href="https://github.com/mcgoo/vcpkg-rs">https://github.com/mcgoo/vcpkg-rs</a></td></tr>
 <tr><td><code>version_check†</code></td><td>0.9.5</td><td><a href="https://github.com/SergioBenitez/version_check">https://github.com/SergioBenitez/version_check</a></td></tr>
 <tr><td><code>wait-timeout†</code></td><td>0.2.1</td><td><a href="https://github.com/alexcrichton/wait-timeout">https://github.com/alexcrichton/wait-timeout</a></td></tr>
+<tr><td><code>winapi†</code></td><td>0.3.9</td><td><a href="https://github.com/retep998/winapi-rs">https://github.com/retep998/winapi-rs</a></td></tr>
+<tr><td><code>winapi-i686-pc-windows-gnu†</code></td><td>0.4.0</td><td><a href="https://github.com/retep998/winapi-rs">https://github.com/retep998/winapi-rs</a></td></tr>
+<tr><td><code>winapi-x86_64-pc-windows-gnu†</code></td><td>0.4.0</td><td><a href="https://github.com/retep998/winapi-rs">https://github.com/retep998/winapi-rs</a></td></tr>
 </tbody>
 </table>
 </div>
@@ -5429,7 +5431,7 @@ notices</a> with your distribution.</p>
 </thead>
 <tbody>
 <tr><td><code>uniffi</code></td><td>0.31.2</td><td><a href="https://mozilla.github.io/uniffi-rs">https://mozilla.github.io/uniffi-rs</a></td></tr>
-<tr><td><code>uniffi-runtime-wasm</code></td><td>0.31.0-6</td><td><a href="https://github.com/jhugman/uniffi-bindgen-react-native">https://github.com/jhugman/uniffi-bindgen-react-native</a></td></tr>
+<tr><td><code>uniffi-runtime-wasm</code></td><td>0.31.0-7</td><td><a href="https://github.com/jhugman/uniffi-bindgen-react-native">https://github.com/jhugman/uniffi-bindgen-react-native</a></td></tr>
 <tr><td><code>uniffi_bindgen</code></td><td>0.31.2</td><td><a href="https://mozilla.github.io/uniffi-rs">https://mozilla.github.io/uniffi-rs</a></td></tr>
 <tr><td><code>uniffi_build</code></td><td>0.31.2</td><td><a href="https://mozilla.github.io/uniffi-rs">https://mozilla.github.io/uniffi-rs</a></td></tr>
 <tr><td><code>uniffi_core</code></td><td>0.31.2</td><td><a href="https://mozilla.github.io/uniffi-rs">https://mozilla.github.io/uniffi-rs</a></td></tr>
@@ -5470,7 +5472,7 @@ notices</a> with your distribution.</p>
 </tbody>
 </table>
 </div>
-<h3 id="unlicense-or-mit-6-packages"><a class="header" href="#unlicense-or-mit-6-packages"><code>Unlicense OR MIT</code> (6 package(s))</a></h3>
+<h3 id="unlicense-or-mit-9-packages"><a class="header" href="#unlicense-or-mit-9-packages"><code>Unlicense OR MIT</code> (9 package(s))</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -5480,6 +5482,9 @@ notices</a> with your distribution.</p>
 <tr><td><code>aho-corasick†</code></td><td>1.1.5</td><td><a href="https://github.com/BurntSushi/aho-corasick">https://github.com/BurntSushi/aho-corasick</a></td></tr>
 <tr><td><code>byteorder</code></td><td>1.5.0</td><td><a href="https://github.com/BurntSushi/byteorder">https://github.com/BurntSushi/byteorder</a></td></tr>
 <tr><td><code>byteorder-lite</code></td><td>0.1.0</td><td><a href="https://github.com/image-rs/byteorder-lite">https://github.com/image-rs/byteorder-lite</a></td></tr>
+<tr><td><code>jiff</code></td><td>1.0.3</td><td><a href="https://github.com/BurntSushi/jiff">https://github.com/BurntSushi/jiff</a></td></tr>
+<tr><td><code>jiff-core</code></td><td>1.0.2</td><td><a href="https://github.com/BurntSushi/jiff/tree/master/crates/jiff-core">https://github.com/BurntSushi/jiff/tree/master/crates/jiff-core</a></td></tr>
+<tr><td><code>jiff-static</code></td><td>1.0.3</td><td><a href="https://github.com/BurntSushi/jiff/tree/master/crates/jiff-static">https://github.com/BurntSushi/jiff/tree/master/crates/jiff-static</a></td></tr>
 <tr><td><code>memchr</code></td><td>2.8.3</td><td><a href="https://github.com/BurntSushi/memchr">https://github.com/BurntSushi/memchr</a></td></tr>
 <tr><td><code>termcolor</code></td><td>1.4.1</td><td><a href="https://github.com/BurntSushi/termcolor">https://github.com/BurntSushi/termcolor</a></td></tr>
 <tr><td><code>winapi-util</code></td><td>0.1.11</td><td><a href="https://github.com/BurntSushi/winapi-util">https://github.com/BurntSushi/winapi-util</a></td></tr>
@@ -5550,16 +5555,15 @@ notices</a> with your distribution.</p>
 <li><code>bit-vec</code> 0.10.1 — Copyright (c) 2023 The Rust Project Developers</li>
 <li><code>bit-vec</code> 0.9.1 — Copyright (c) 2023 The Rust Project Developers</li>
 <li><code>const-oid</code> 0.10.2 — Copyright (c) 2020-2026 The RustCrypto Project Developers</li>
-<li><code>criterion</code> 0.5.1 — Copyright (c) 2014 Jorge Aparicio</li>
+<li><code>criterion</code> 0.8.2 — Copyright (c) 2014 Jorge Aparicio</li>
+<li><code>criterion-plot</code> 0.8.2 — Copyright (c) 2014 Jorge Aparicio</li>
 <li><code>equivalent</code> 1.0.3 — Copyright (c) 2016–2023</li>
 <li><code>indexmap</code> 2.14.2 — Copyright (c) 2016–2017</li>
 <li><code>tinytemplate</code> 1.2.1 — Copyright (c) 2019 Brook Heisler</li>
 <li><code>uuid</code> 1.29.0 — Copyright (c) 2014 The Rust Project Developers / Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon</li>
 <li><code>zeroize</code> 1.9.1 — Copyright (c) 2018-2026 The RustCrypto Project Developers</li>
 <li><code>zeroize_derive</code> 1.5.0 — Copyright (c) 2019-2026 The RustCrypto Project Developers</li>
-<li><code>cesu8</code> 1.1.0 — The Rust Project is copyright 2014, The Rust Project / Copyright (c) 2003-2013 University of Illinois at / Copyright (c) 2009-2014 by the contributors listed in</li>
 <li><code>console_error_panic_hook</code> 0.1.7 — Copyright (c) 2018 Nick Fitzgerald</li>
-<li><code>pollster</code> 0.4.0 — Copyright (c) 2020-2021 Joshua Barretto</li>
 <li><code>zerocopy</code> 0.8.63 — Copyright 2023 The Fuchsia Authors / Copyright 2019 The Fuchsia Authors.</li>
 <li><code>zerocopy-derive</code> 0.8.63 — Copyright 2023 The Fuchsia Authors / Copyright 2019 The Fuchsia Authors.</li>
 <li><code>subtle</code> 2.6.1 — Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved. / Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.</li>
@@ -5569,6 +5573,7 @@ notices</a> with your distribution.</p>
 <li><code>rustls-webpki</code> 0.103.16 — Copyright 2015 Brian Smith.</li>
 <li><code>untrusted</code> 0.9.0 — // Copyright 2015-2016 Brian Smith.</li>
 <li><code>aws-lc-sys</code> 0.47.0 — Copyright (c) 2014-2024 Google Inc. / - Brian Smith (Copyright 2016) / - Robert Nagy (Copyright 2022)</li>
+<li><code>alloca</code> 0.4.0 — Copyright (c) 2021 Adel Prokurov</li>
 <li><code>bytes</code> 1.12.1 — Copyright (c) 2018 Carl Lerche</li>
 <li><code>cfg_aliases</code> 0.2.2 — Copyright (c) 2020 Katharos Technology</li>
 <li><code>combine</code> 4.6.9 — Copyright (c) 2015 Markus Westerlind</li>
@@ -5580,9 +5585,8 @@ notices</a> with your distribution.</p>
 <li><code>http-body-util</code> 0.1.5 — Copyright (c) 2019-2026 Sean McArthur &amp; Hyper Contributors</li>
 <li><code>hyper</code> 1.12.0 — Copyright (c) 2014-2026 Sean McArthur</li>
 <li><code>hyper-util</code> 0.1.21 — Copyright (c) 2023-2025 Sean McArthur</li>
-<li><code>is-terminal</code> 0.4.17 — Copyright (c) 2015-2019 Doug Tangren</li>
 <li><code>libm</code> 0.2.16 — Copyright (c) 2018 Jorge Aparicio / Copyright © 2005-2020 Rich Felker, et al. / Copyright © 1993,2004 Sun Microsystems or</li>
-<li><code>libsqlite3-sys</code> 0.39.1 — Copyright (c) 2014 The rusqlite developers</li>
+<li><code>libsqlite3-sys</code> 0.40.0 — Copyright (c) 2014 The rusqlite developers</li>
 <li><code>mio</code> 1.2.4 — Copyright (c) 2014 Carl Lerche and other MIO contributors</li>
 <li><code>nom</code> 7.1.3 — Copyright (c) 2014-2019 Geoffroy Couprie</li>
 <li><code>oorandom</code> 11.1.5 — Copyright (c) 2019 Simon Heath</li>
@@ -5591,14 +5595,14 @@ notices</a> with your distribution.</p>
 <li><code>protobuf-codegen</code> 3.7.2 — Copyright (c) 2019 Stepan Koltsov</li>
 <li><code>protobuf-parse</code> 3.7.2 — Copyright (c) 2019 Stepan Koltsov / Copyright 2008 Google Inc.  All rights reserved.</li>
 <li><code>protobuf-support</code> 3.7.2 — Copyright (c) 2019 Stepan Koltsov</li>
-<li><code>r2d2_sqlite</code> 0.36.0 — Copyright (c) 2015 Jovansonlee Cesar</li>
+<li><code>r2d2_sqlite</code> 0.37.2 — Copyright (c) 2015 Jovansonlee Cesar</li>
 <li><code>redox_syscall</code> 0.5.18 — Copyright (c) 2017 Redox OS Developers</li>
-<li><code>rusqlite</code> 0.41.1 — Copyright (c) 2014 The rusqlite developers</li>
+<li><code>rusqlite</code> 0.42.0 — Copyright (c) 2014 The rusqlite developers</li>
 <li><code>schannel</code> 0.1.30 — Copyright (c) 2015 steffengy</li>
 <li><code>scroll_derive</code> 0.12.1 — Copyright (c) 2017</li>
 <li><code>slab</code> 0.4.12 — Copyright (c) 2019 Carl Lerche</li>
 <li><code>smawk</code> 0.3.3 — Copyright (c) 2017 Martin Geisler</li>
-<li><code>sqlite-wasm-rs</code> 0.5.5 — Copyright (c) 2024 Spxg</li>
+<li><code>sqlite-wasm-rs</code> 0.6.3 — Copyright (c) 2024 Spxg</li>
 <li><code>strsim</code> 0.11.1 — Copyright (c) 2015 Danny Guo / Copyright (c) 2016 Titus Wormer <a href="mailto:tituswormer@gmail.com">tituswormer@gmail.com</a> / Copyright (c) 2018 Akash Kurdekar</li>
 <li><code>synstructure</code> 0.14.0 — Copyright 2016 Nika Layzell</li>
 <li><code>textwrap</code> 0.16.4 — Copyright (c) 2016 Martin Geisler</li>
@@ -5630,7 +5634,6 @@ notices</a> with your distribution.</p>
 <li><code>cc</code> 1.10.0 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>cfg-if</code> 1.0.5 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>chacha20</code> 0.10.2 — Copyright (c) 2019-2026 The RustCrypto Project Developers</li>
-<li><code>chrono</code> 0.4.45 — Apache 2.0 License [2]. Copyright (c) 2014–2026, Kang Seonghoon and / Copyright (c) 2014, Kang Seonghoon.</li>
 <li><code>cmake</code> 0.1.58 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>core-foundation</code> 0.10.1 — Copyright (c) 2012-2013 Mozilla Foundation</li>
 <li><code>core-foundation</code> 0.9.4 — Copyright (c) 2012-2013 Mozilla Foundation</li>
@@ -5646,8 +5649,8 @@ notices</a> with your distribution.</p>
 <li><code>either</code> 1.19.0 — Copyright (c) 2015</li>
 <li><code>errno</code> 0.3.14 — Copyright (c) 2014 Chris Wong</li>
 <li><code>find-msvc-tools</code> 0.1.15 — Copyright (c) 2014 Alex Crichton</li>
-<li><code>flate2</code> 1.1.10 — Copyright (c) 2014-2026 Alex Crichton</li>
-<li><code>form_urlencoded</code> 1.2.2 — Copyright (c) 2013-2016 The rust-url developers</li>
+<li><code>flate2</code> 1.1.11 — Copyright (c) 2014-2026 Alex Crichton</li>
+<li><code>form_urlencoded</code> 1.2.3 — Copyright (c) 2013-2016 The rust-url developers</li>
 <li><code>fs4</code> 1.1.0 — Copyright (c) 2015 The Rust Project Developers</li>
 <li><code>futures</code> 0.3.34 — Copyright (c) 2016 Alex Crichton / Copyright (c) 2017 The Tokio Authors</li>
 <li><code>futures-channel</code> 0.3.34 — Copyright (c) 2016 Alex Crichton / Copyright (c) 2017 The Tokio Authors</li>
@@ -5669,10 +5672,9 @@ notices</a> with your distribution.</p>
 <li><code>http</code> 1.5.0 — Copyright 2017 http-rs authors / Copyright (c) 2017 http-rs authors</li>
 <li><code>httparse</code> 1.10.1 — Copyright (c) 2015-2025 Sean McArthur</li>
 <li><code>hybrid-array</code> 0.4.15 — Copyright (c) 2022-2026 The RustCrypto Project Developers</li>
-<li><code>iana-time-zone</code> 0.1.65 — Copyright 2020 Andrew Straw / Copyright (c) 2020 Andrew D. Straw</li>
-<li><code>iana-time-zone-haiku</code> 0.1.2 — Copyright 2020 Andrew Straw / Copyright (c) 2020 Andrew D. Straw</li>
 <li><code>idna</code> 1.1.0 — Copyright (c) 2013-2025 The rust-url developers</li>
 <li><code>ipnet</code> 2.12.2 — Copyright 2017 Juniper Networks, Inc.</li>
+<li><code>itertools</code> 0.13.0 — Copyright (c) 2015</li>
 <li><code>jni-sys</code> 0.3.1 — Copyright (c) 2015 The rust-jni-sys Developers</li>
 <li><code>jni-sys</code> 0.4.1 — Copyright (c) 2015 The rust-jni-sys Developers</li>
 <li><code>jobserver</code> 0.1.35 — Copyright (c) 2014 Alex Crichton</li>
@@ -5693,6 +5695,7 @@ notices</a> with your distribution.</p>
 <li><code>percent-encoding</code> 2.3.2 — Copyright (c) 2013-2025 The rust-url developers</li>
 <li><code>pkg-config</code> 0.3.34 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>png</code> 0.18.1 — Copyright (c) 2015 nwin</li>
+<li><code>pollster</code> 1.0.3 — Copyright (c) 2020-2021 Joshua Barretto</li>
 <li><code>presser</code> 0.3.1 — Copyright (c) 2019 Embark Studios</li>
 <li><code>proptest</code> 1.12.0 — Copyright (c) 2016 FullContact, Inc</li>
 <li><code>quinn</code> 0.11.12 — Copyright (c) 2018 The quinn Developers</li>
@@ -5730,7 +5733,7 @@ notices</a> with your distribution.</p>
 <li><code>tokio-rustls</code> 0.26.6 — Copyright 2017 quininer kel / Copyright (c) 2017 quininer kel</li>
 <li><code>typenum</code> 1.20.1 — Copyright 2014 Paho Lurie-Gregg / Copyright (c) 2014 Paho Lurie-Gregg</li>
 <li><code>unicode-width</code> 0.2.2 — Copyright (c) 2015 The Rust Project Developers</li>
-<li><code>url</code> 2.5.8 — Copyright (c) 2013-2025 The rust-url developers</li>
+<li><code>url</code> 2.5.9 — Copyright (c) 2013-2025 The rust-url developers</li>
 <li><code>wasm-bindgen</code> 0.2.129 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>wasm-bindgen-futures</code> 0.4.79 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>wasm-bindgen-macro</code> 0.2.129 — Copyright (c) 2014 Alex Crichton</li>
@@ -5738,7 +5741,7 @@ notices</a> with your distribution.</p>
 <li><code>wasm-bindgen-shared</code> 0.2.129 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>web-sys</code> 0.3.106 — Copyright (c) 2014 Alex Crichton</li>
 <li><code>web-time</code> 1.1.0 — Copyright 2023 dAxpeDDa / Copyright (c) 2023 dAxpeDDa</li>
-<li><code>wgpu</code> 30.0.1 — Copyright (c) 2025 The gfx-rs developers</li>
+<li><code>wgpu</code> 30.0.2 — Copyright (c) 2025 The gfx-rs developers</li>
 <li><code>wgpu-core</code> 30.0.1 — Copyright (c) 2025 The gfx-rs developers</li>
 <li><code>wgpu-core-deps-apple</code> 30.0.1 — Copyright (c) 2025 The gfx-rs developers</li>
 <li><code>wgpu-core-deps-emscripten</code> 30.0.1 — Copyright (c) 2025 The gfx-rs developers</li>
@@ -5752,12 +5755,10 @@ notices</a> with your distribution.</p>
 <li><code>miniz_oxide</code> 0.8.9 — Copyright 2013-2014 RAD Game Tools and Valve Software / Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC / Copyright (c) 2017 Frommi</li>
 <li><code>miniz_oxide</code> 0.9.1 — Copyright 2013-2014 RAD Game Tools and Valve Software / Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC / Copyright (c) 2017 Frommi</li>
 <li><code>core_detect</code> 1.0.0 — Copyright (c) 2017-2020 The Rust Project Developers</li>
-<li><code>criterion-plot</code> 0.5.0 — Copyright (c) 2014 Jorge Aparicio</li>
 <li><code>fallible-iterator</code> 0.3.0 — Copyright (c) 2015 The rust-openssl-verify Developers</li>
 <li><code>fallible-streaming-iterator</code> 0.1.9 — Copyright (c) 2016 The fallible-streaming-iterator Developers</li>
-<li><code>itertools</code> 0.10.5 — Copyright (c) 2015</li>
-<li><code>jni</code> 0.21.1 — Copyright (c) 2016 Prevoty, Inc. and jni-rs contributors</li>
 <li><code>minimal-lexical</code> 0.2.1 — Copyright (c) 2009 The Go Authors. All rights reserved.</li>
+<li><code>page_size</code> 0.6.0 — Copyright (c) 2014 The Rust Project Developers</li>
 <li><code>plain</code> 0.2.3 — Copyright (c) 2017 Plain contributors</li>
 <li><code>quick-error</code> 1.2.3 — Copyright (c) 2015 The quick-error Developers</li>
 <li><code>r2d2</code> 0.8.10 — Copyright (c) 2014-2016 Steven Fackler</li>
@@ -5767,6 +5768,7 @@ notices</a> with your distribution.</p>
 <li><code>vcpkg</code> 0.2.15 — Copyright (c) 2017 Jim McGrath</li>
 <li><code>version_check</code> 0.9.5 — Copyright (c) 2017-2018 Sergio Benitez</li>
 <li><code>wait-timeout</code> 0.2.1 — Copyright (c) 2014 Alex Crichton</li>
+<li><code>winapi</code> 0.3.9 — Copyright (c) 2015-2018 The winapi-rs Developers</li>
 <li><code>icu_collections</code> 2.4.0 — Copyright © 2020-2024 Unicode, Inc. / ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.</li>
 <li><code>icu_locale_core</code> 2.4.0 — Copyright © 2020-2024 Unicode, Inc. / ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.</li>
 <li><code>icu_normalizer</code> 2.4.0 — Copyright © 2020-2024 Unicode, Inc. / ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.</li>
@@ -5788,6 +5790,9 @@ notices</a> with your distribution.</p>
 <li><code>aho-corasick</code> 1.1.5 — Copyright (c) 2015 Andrew Gallant</li>
 <li><code>byteorder</code> 1.5.0 — Copyright (c) 2015 Andrew Gallant</li>
 <li><code>byteorder-lite</code> 0.1.0 — Copyright (c) 2015 Andrew Gallant</li>
+<li><code>jiff</code> 1.0.3 — Copyright (c) 2015 Andrew Gallant</li>
+<li><code>jiff-core</code> 1.0.2 — Copyright (c) 2015 Andrew Gallant</li>
+<li><code>jiff-static</code> 1.0.3 — Copyright (c) 2015 Andrew Gallant</li>
 <li><code>memchr</code> 2.8.3 — Copyright (c) 2015 Andrew Gallant</li>
 <li><code>termcolor</code> 1.4.1 — Copyright (c) 2015 Andrew Gallant</li>
 <li><code>winapi-util</code> 0.1.11 — Copyright (c) 2017 Andrew Gallant</li>
@@ -5816,8 +5821,10 @@ notices</a> with your distribution.</p>
 <h1 id="api-reference"><a class="header" href="#api-reference">API reference</a></h1>
 <p>The SDK exposes one provider-neutral map platform to five surfaces: Rust
 libraries, Android/Kotlin, iOS/Swift, React Native and WebAssembly. Every
-surface carries the same object model, the same records and the same error
-variants; only the spelling changes with the language.</p>
+surface carries the same object model and the same records, and every binding
+carries the same error variants; only the spelling changes with the language.
+The Rust crates underneath expose a smaller error enum of their own, described
+under <a href="#failures">Failures</a>.</p>
 <p>Use this page to find the right reference page and to learn the rules every
 surface shares. Each platform page covers every public type that surface
 exposes: what it does, how it is constructed, every member with its
@@ -5871,7 +5878,8 @@ to the language’s own case: Kotlin and Swift use <code>camelCase</code> member
 <code>UPPER_SNAKE_CASE</code> or lowerCamel enum cases, TypeScript uses <code>camelCase</code> and
 <code>PascalCase</code>, and Rust uses <code>snake_case</code> and <code>PascalCase</code>. Types are
 <code>PascalCase</code> everywhere; the error type is <code>SdkException</code> on Kotlin and
-<code>SdkError</code> on Swift, React Native, WebAssembly and Rust.</p>
+<code>SdkError</code> on Swift, React Native and WebAssembly. The Rust crates spell their
+own error <code>SDKError</code>.</p>
 <h2 id="async-and-threading"><a class="header" href="#async-and-threading">Async and threading</a></h2>
 <ul>
 <li>Provider calls, <code>offlineRouteFromArchiveBytes</code> and <code>MapView.draw</code> are
@@ -5891,11 +5899,20 @@ fire-and-forget on the thread that produced the event.</li>
 <p>Every failing call reports one of the contract’s <code>SdkError</code> variants. Kotlin
 throws a <code>SdkException</code> subclass, Swift throws the <code>SdkError</code> case, React Native
 rejects with an <code>SdkError</code> instance, and WebAssembly throws the verbatim reason
-string. The detail string is the verbatim reason and is safe to show to a
-developer. The <a href="#rustic-maps-sdk-contract">FFI contract</a> lists every variant.</p>
+string. The detail string is the verbatim reason, written for a developer;
+show users your own wording. The <a href="#rustic-maps-sdk-contract">FFI contract</a> lists every
+variant.</p>
 <p>An SDK call never swallows a failure. The shipped Android and iOS map views
 deliver every failure to their listener or delegate with the wrapper phase it
 occurred in, keeping the original error as the cause.</p>
+<p>The contract’s <code>SdkError</code> adds three variants to the eight the Rust crates
+raise: <code>InvalidNavigationInput</code>, <code>InvalidRenderInput</code> and
+<code>RenderingSurfaceUnavailable</code>. They exist only above the crates, where a
+navigation policy, an overlay descriptor or a platform surface is in play. The
+Rust crates raise <code>SDKError</code>, whose cache and offline variants carry a typed
+reason instead of a detail string; the bindings spell that reason into the
+detail. A Rust consumer therefore never matches the three surface variants, and
+a binding consumer never matches a reason enum.</p>
 <h2 id="provider-registration"><a class="header" href="#provider-registration">Provider registration</a></h2>
 <p>Provider credentials never enter source or a build configuration. Read one at
 runtime and register it on the root; the shipped registration path maps a
@@ -5927,7 +5944,7 @@ offline graph.</li>
 <li><a href="#react-native-api-reference">React Native API reference</a></li>
 <li><a href="#webassembly-api-reference">WebAssembly API reference</a></li>
 </ul>
-<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=e9b7ec567d2f951a9af98a24863ae81981887cde:sha256:6945ea5f1c265cacd9dba486c9e8db4462e895c1b88a748108637f2910b9cb8f -->
+<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=20ea58b7357cc007e0576b1617ffda59142d24e7:sha256:4e65ed4ea6516b7a82d422f236b8944f9cbc202a6f7b3e45a57de6f4bfe72d64 -->
 <h1 id="rust-api-reference"><a class="header" href="#rust-api-reference">Rust API reference</a></h1>
 <blockquote>
 <p>Generated from the SDK contract and the Rust crate sources. Do not edit this page by hand; change the sources and regenerate the documentation.</p>
@@ -6441,10 +6458,12 @@ offline graph.</li>
 <tr><td><code>prefetch</code></td><td>module</td><td><code>pub mod prefetch</code></td><td>—</td></tr>
 <tr><td><code>projection</code></td><td>module</td><td><code>pub mod projection</code></td><td>—</td></tr>
 <tr><td><code>renderer</code></td><td>module</td><td><code>pub mod renderer</code></td><td>—</td></tr>
+<tr><td><code>reusable_upload_buffer</code></td><td>module</td><td><code>pub mod reusable_upload_buffer</code></td><td>—</td></tr>
 <tr><td><code>source_binding</code></td><td>module</td><td><code>pub mod source_binding</code></td><td>—</td></tr>
 <tr><td><code>sprite</code></td><td>module</td><td><code>pub mod sprite</code></td><td>—</td></tr>
 <tr><td><code>surface</code></td><td>module</td><td><code>pub mod surface</code></td><td>—</td></tr>
 <tr><td><code>tile_key</code></td><td>module</td><td><code>pub mod tile_key</code></td><td>—</td></tr>
+<tr><td><code>tile_pipeline</code></td><td>module</td><td><code>pub mod tile_pipeline</code></td><td>—</td></tr>
 <tr><td><code>tile_scheduler</code></td><td>module</td><td><code>pub mod tile_scheduler</code></td><td>—</td></tr>
 <tr><td><code>tile_texture_pool</code></td><td>module</td><td><code>pub mod tile_texture_pool</code></td><td>—</td></tr>
 <tr><td><code>vector_base</code></td><td>module</td><td><code>pub mod vector_base</code></td><td>—</td></tr>
@@ -6553,9 +6572,6 @@ offline graph.</li>
 </thead>
 <tbody>
 <tr><td><code>FRAME_TEXTURE_FORMAT</code></td><td>const</td><td><code>pub const FRAME_TEXTURE_FORMAT: wgpu::TextureFormat</code></td><td>GPU format of both the tile textures and the captured frame. The <code>image</code> crate decodes tile payloads to plain RGBA8, so the pipeline applies no sRGB conversion and colors round-trip byte-for-byte.</td></tr>
-<tr><td><code>TILE_TEXTURE_FILTER</code></td><td>const</td><td><code>pub const TILE_TEXTURE_FILTER: wgpu::FilterMode</code></td><td>Filter mode of the tile sampler. Linear interpolation gives smooth minification for both the pitched camera and fallback draws scaled up.</td></tr>
-<tr><td><code>TILE_TEXTURE_MIPMAP_FILTER</code></td><td>const</td><td><code>pub const TILE_TEXTURE_MIPMAP_FILTER: wgpu::MipmapFilterMode</code></td><td>Interpolation between mip levels. The uploaded textures carry no mip chain, so the mode never applies; linear keeps the sampler consistent should mip chains be added.</td></tr>
-<tr><td><code>TILE_TEXTURE_ADDRESS_MODE</code></td><td>const</td><td><code>pub const TILE_TEXTURE_ADDRESS_MODE: wgpu::AddressMode</code></td><td>Clamp sampler addressing: quads sample exactly their declared sub-window of the texture, so edge behavior never triggers.</td></tr>
 <tr><td><code>MAXIMUM_QUADS_PER_FRAME</code></td><td>const</td><td><code>pub const MAXIMUM_QUADS_PER_FRAME: usize</code></td><td>Draw quads a frame may carry, where a world-copy fragment of a tile counts as one draw quad: the bound keeps both the fragment vertices (four corners each) and the draw list inside a 16-bit index buffer.</td></tr>
 <tr><td><code>GLYPH_ATLAS_TEXTURE_FORMAT</code></td><td>const</td><td><code>pub const GLYPH_ATLAS_TEXTURE_FORMAT: wgpu::TextureFormat</code></td><td>GPU format of the glyph atlas: one signed-distance byte per pixel, which the label shader thresholds into text coverage.</td></tr>
 <tr><td><code>GLYPH_ATLAS_TEXTURE_FILTER</code></td><td>const</td><td><code>pub const GLYPH_ATLAS_TEXTURE_FILTER: wgpu::FilterMode</code></td><td>Filter mode of the glyph atlas sampler: linear interpolation keeps the signed-distance contour smooth when the style’s text size differs from the atlas’ 24-pixel em.</td></tr>
@@ -6681,6 +6697,7 @@ offline graph.</li>
 <tr><td><code>IconQuadVertices</code></td><td>struct</td><td><code>pub struct IconQuadVertices</code></td><td>The icon pass of one label layer: one four-corner quad per placed icon.</td></tr>
 <tr><td><code>label_candidates_for_vector_tile</code></td><td>function</td><td><code>pub fn label_candidates_for_vector_tile( tile: &amp;VectorTile, tile_address: VectorTileAddress, style: &amp;CompiledStyle, style_zoom_level: f64, ) -&gt; Vec&lt;MapLabelCandidate&gt;</code></td><td>Reads the label candidates from one decoded tile under the style’s symbol layers, at an explicit style zoom level (the frame camera’s zoom, so size stops evaluate where the camera is rather than where the tile belongs). A feature becomes a candidate only when its <code>rank</code> passes the layer’s zoom-stepped rank ceiling and its <code>class</code> is visible at <code>style_zoom_level</code> under the layer’s per-class minimum zooms, so a busy poi layer draws its important places at a wide zoom and its shops only once the map is closer. A point-placed symbol layer then produces one candidate per feature point; a line-placed one produces one candidate carrying each feature’s line geometry, which the frame places along its longest projected segment. Features of a geometry kind the placement cannot use paint nothing for that symbol layer, exactly like the overlay conversion.</td></tr>
 <tr><td><code>label_candidates_for_compiled_layer_at_zoom</code></td><td>function</td><td><code>pub fn label_candidates_for_compiled_layer_at_zoom( tile: &amp;VectorTile, tile_address: VectorTileAddress, layer: &amp;rustic_maps_style::CompiledLayer, style_zoom_level: f64, ) -&gt; Vec&lt;MapLabelCandidate&gt;</code></td><td>Reads the label candidates one compiled symbol layer contributes from one decoded tile. A multi-source frame styles each source’s tiles independently and calls this per layer, so a symbol layer never reads geometry fetched for another source. A non-symbol layer, an invisible layer and a layer without text contribute nothing.</td></tr>
+<tr><td><code>label_candidates_for_compiled_layer_at_zoom_with_transition</code></td><td>function</td><td><code>pub fn label_candidates_for_compiled_layer_at_zoom_with_transition( tile: &amp;VectorTile, tile_address: VectorTileAddress, layer: &amp;CompiledLayer, style_zoom_level: f64, transition: Option&lt;(&amp;CompiledLayer, Option&lt;TransitionSpec&gt;, f64)&gt;, ) -&gt; Vec&lt;MapLabelCandidate&gt;</code></td><td>[<code>label_candidates_for_compiled_layer_at_zoom</code>] with a style transition applied to each candidate’s paint. <code>transition</code> carries the same layer under the style being replaced, the document’s root timing and the elapsed seconds since the change. Every candidate’s text, halo and icon colours and opacities blend from the previous style’s values, so a style change cross-fades its labels over the declared transition instead of swapping them at the first frame.</td></tr>
 </tbody>
 </table>
 </div>
@@ -6826,6 +6843,7 @@ offline graph.</li>
 <tr><td><code>PointPinsOverlay</code></td><td>struct</td><td><code>pub struct PointPinsOverlay</code></td><td>Teardrop pins: a screen-facing pin per anchor, drawn as a filled teardrop whose point (tip) sits exactly on the projected anchor and whose circular head carries a hollow center — the standard “A/B” route-endpoint marker. The teardrop boundary is star-shaped around the head center, which lets the same no-stencil triangle stream that fills a ring also leave the head’s center unpainted: the assembly emits the annulus between the head hole and the outer teardrop boundary instead of a solid fan ([<code>point_pin_triangles</code>]), so the hole needs no erase pass.</td></tr>
 <tr><td><code>TrafficFlowOverlay</code></td><td>struct</td><td><code>pub struct TrafficFlowOverlay</code></td><td>Traffic-flow lines: every flow’s shape polyline draws as a thick line colored by its segment congestion classification ([<code>traffic_congestion_rgba</code>]), reusing the route-line thickening machinery with per-segment colors.</td></tr>
 <tr><td><code>MapOverlay</code></td><td>enum</td><td><code>pub enum MapOverlay</code></td><td>One overlay shape for a frame; assemble with [<code>overlay_triangle_vertices</code>].</td></tr>
+<tr><td><code>SharedStyledLayers</code></td><td>struct</td><td><code>pub struct SharedStyledLayers</code></td><td>A frame’s styled overlay geometry, in global paint order and shared between frames. Each run is one contiguous list of overlays that paints at one point in the frame’s order. Runs are ordered so that every tile’s first style layer paints before any tile’s second layer, and within one layer the tiles keep the order the caller listed, with coarse ancestor stand-ins before the tiles they cover. Flattening the runs reproduces exactly the single overlay list a style requires. The runs are [<code>Arc</code>]s into the scheduler’s per-tile styled cache, so assembling a frame over a changed tile set — a pan onto new ground — clones run pointers and never the overlay geometry. A frame clone is therefore a reference-count increment; share frames behind an <code>Arc</code> and compare [<code>crate::VectorBaseFrame::content_revision</code>] to decide whether the content changed. Use [<code>Self::as_layer_slices</code>] to feed the layered tessellator, [<code>Self::iter</code>] to walk the overlays in paint order, or [<code>Self::materialize_flat_overlays</code>] when a consumer truly needs one contiguous owned list.</td></tr>
 <tr><td><code>traffic_congestion_rgba</code></td><td>function</td><td><code>pub fn traffic_congestion_rgba(congestion_level: TrafficFlowCongestionLevel) -&gt; [f32; 4]</code></td><td>The solid RGBA a traffic congestion classification paints with; the named-constant mapping from [<code>TrafficFlowCongestionLevel</code>] to overlay color.</td></tr>
 <tr><td><code>LOW_ZOOM_GEOMETRY_SIMPLIFICATION_MAXIMUM_ZOOM_LEVEL</code></td><td>const</td><td><code>pub const LOW_ZOOM_GEOMETRY_SIMPLIFICATION_MAXIMUM_ZOOM_LEVEL: f64</code></td><td>The highest style-zoom level at which styled vector-base geometry is simplified before it enters the per-tile styled cache. At city zoom and above every feature is already near the screen’s resolution, so the simplification is skipped and the drawn geometry stays exactly the style’s (the committed z9 and z14 goldens are untouched).</td></tr>
 <tr><td><code>LOW_ZOOM_SIMPLIFICATION_TOLERANCE_PIXELS</code></td><td>const</td><td><code>pub const LOW_ZOOM_SIMPLIFICATION_TOLERANCE_PIXELS: f64</code></td><td>The screen-space tolerance, in CSS pixels, ring and line simplification allows at low zoom: a removed vertex lies within this distance of the segment that replaces it. Half a pixel is below the rasterizer’s visible error at an antialiased edge and removes most tile-boundary vertices that carry no shape.</td></tr>
@@ -6834,6 +6852,8 @@ offline graph.</li>
 <tr><td><code>overlay_triangle_vertices</code></td><td>function</td><td><code>pub fn overlay_triangle_vertices( camera: &amp;MapCamera, viewport: &amp;ViewportPixels, field_of_view_degrees: f64, overlays: &amp;[MapOverlay], ) -&gt; Vec&lt;ClipSpaceOverlayVertex&gt;</code></td><td>Assembles every overlay of a frame into one flat clip-space triangle list drawn over the tile quads in the same captured frame. The shapes project through the same camera pose as the tile quads, wrap around the camera’s world copy like the tile spans do (see the module notes), and leave frustum clipping to the GPU’s clip-space clip. An empty <code>overlays</code> list produces no vertices, and a shape whose geometry turns out degenerate (behind the camera for screen-thickened shapes, or numerically unusable anywhere) skips only that shape’s own triangles. # Parameters - <code>camera</code> — the pose the overlay shapes are projected through. - <code>viewport</code> — the viewport the frame targets, in physical pixels. - <code>field_of_view_degrees</code> — vertical field of view of the projection. - <code>overlays</code> — the shapes to assemble, in draw order. # Returns One flat, non-indexed clip-space triangle list for the whole frame.</td></tr>
 <tr><td><code>overlay_triangle_vertices_for_layers</code></td><td>function</td><td><code>pub fn overlay_triangle_vertices_for_layers( camera: &amp;MapCamera, viewport: &amp;ViewportPixels, field_of_view_degrees: f64, overlay_layers: &amp;[&amp;[MapOverlay]], device_pixel_ratio: f64, ) -&gt; Vec&lt;ClipSpaceOverlayVertex&gt;</code></td><td>Assembles several ordered overlay layers into one flat clip-space triangle list, scaling every overlay’s declared point/CSS screen sizes by <code>device_pixel_ratio</code> while the shape is emitted rather than cloning a pre-scaled copy of the list. The layers draw in order: a style-derived vector base list first, then the caller’s own overlays over it — the composition a frame with an installed vector base draws. A layer may be empty, and an empty layer list produces no vertices. The geometry, wrapping, clipping and skip rules are exactly [<code>overlay_triangle_vertices</code>]’s, whose single-list form is this function with one layer at [<code>UNSCALED_DEVICE_PIXEL_RATIO</code>]. # Parameters - <code>camera</code> — the pose the overlay shapes are projected through. - <code>viewport</code> — the viewport the frame targets, in physical pixels. - <code>field_of_view_degrees</code> — vertical field of view of the projection. - <code>overlay_layers</code> — the ordered overlay lists to assemble. - <code>device_pixel_ratio</code> — the drawing buffer’s device pixels per point/CSS pixel; route and traffic line widths, marker and pin radii and a styled stroke’s offset, gap and blur multiply by it. # Returns One flat, non-indexed clip-space triangle list for the whole frame.</td></tr>
 <tr><td><code>overlays_require_camera_space_strokes</code></td><td>function</td><td><code>pub fn overlays_require_camera_space_strokes(overlays: &amp;[MapOverlay]) -&gt; bool</code></td><td>Whether any overlay needs the camera-space assembly, which the world-space cached tessellation cannot express: a styled line stroke (its shader knows only the default square join), a translated fill, or a circle whose pitch behaviour is ground-based. A caller that caches world-space geometry across frames must ask this before tessellating: when it answers <code>true</code>, assemble the whole list with [<code>overlay_triangle_vertices</code>] instead, which honours caps, joins, dashes, offsets, casing gaps, blur, translations and ground-aligned circles.</td></tr>
+<tr><td><code>OverlayTessellationKey</code></td><td>struct</td><td><code>pub struct OverlayTessellationKey</code></td><td>Identifies one camera-space overlay tessellation: the caller’s overlay content revision plus the pose and viewport it was assembled at. The content revision is the key the frame tracks — two frames that declare the same revision carry the same overlay content. The camera pose, viewport, field of view and device pixel ratio join the key because a styled stroke’s clip-space geometry is screen-space: a camera move changes the tessellation even when the content does not, so reuse is limited to a static camera over unchanged content.</td></tr>
+<tr><td><code>OverlayTessellationCache</code></td><td>struct</td><td><code>pub struct OverlayTessellationCache</code></td><td>The cached tessellation of one camera-space overlay layer list, reused across frames whose [<code>OverlayTessellationKey</code>] is unchanged. A frame that assembles a large overlay list — filled polygons ear-clip triangulated, styled lines thickened and dashed — pays that cost once per content revision at a given camera pose, then re-draws the cached flat triangle list while the pose and content stay unchanged. The cache holds the most recent entry only; an unkeyed assembly (a caller that declares no revision) always re-tessellates.</td></tr>
 <tr><td><code>WORLD_SPACE_OVERLAY_WORLD_COPY_INSTANCES</code></td><td>const</td><td><code>pub const WORLD_SPACE_OVERLAY_WORLD_COPY_INSTANCES: u32</code></td><td>Number of world-copy instances a world-space overlay frame draws: the camera’s own copy plus two neighbours on each side. The cached tessellation stores each shape anchored within half a world of the layer’s origin, and the frame folds the origin’s own camera copy into the uniform, so the CPU assembly’s window offsets (the camera’s copy and one neighbour either side) map onto copies <code>-2..=2</code> even when a shape’s first vertex sits in a different copy from the layer origin.</td></tr>
 <tr><td><code>WorldSpaceOverlayVertex</code></td><td>struct</td><td><code>pub struct WorldSpaceOverlayVertex</code></td><td>One vertex of the cached world-space overlay layer: ground geometry in normalized-world units relative to [<code>WorldSpaceOverlayGeometry</code>]’s origin, plus the screen-space parameters the overlay vertex shader expands with the frame uniform’s view-projection, viewport and pixel scale. <code>repr(C)</code> fixes the field order the GPU vertex buffer layout expects. Every component stays <code>f32</code>; positions are stored as offsets from a content-defined origin (the layer’s first coordinate) so a cached layer keeps sub-pixel precision across a pan without re-tessellation.</td></tr>
 <tr><td><code>WorldSpaceOverlayGeometry</code></td><td>struct</td><td><code>pub struct WorldSpaceOverlayGeometry</code></td><td>A camera-independent tessellation of the overlay list in normalized world space, ready to be uploaded once and drawn every frame with [<code>WorldSpaceOverlayFrameUniforms</code>]. The layer is cached across frames while the overlay content is unchanged: panning, rotation and zoom change only the frame uniform (the view projection, viewport extent and the origin’s world-copy placement), never this geometry. Screen-space line widths, joins, marker radii and pin outlines are authored as per-vertex pixel parameters and expanded in the vertex shader, so they still follow the CPU assembly’s screen-pixel math exactly while the tessellation stays camera-free. World-copy handling moves to the frame path too: the shader recenters each vertex by the drawn instance’s copy offset and discards fragments outside the camera’s own world-copy window, reproducing the CPU assembly’s window split and antimeridian wrap without re-tessellating.</td></tr>
@@ -6895,6 +6915,21 @@ offline graph.</li>
 <tr><td><code>TileQuad</code></td><td>struct</td><td><code>pub struct TileQuad</code></td><td>One textured quad to draw for a frame, in normalized world coordinates.</td></tr>
 <tr><td><code>ClipSpaceTileVertex</code></td><td>struct</td><td><code>pub struct ClipSpaceTileVertex</code></td><td>One quad corner as consumed by the GPU pipeline: a position in clip space (homogeneous coordinates; the perspective divide happens on the GPU) and the texture coordinates to sample there. <code>repr(C)</code> keeps the field order the vertex buffer layout expects.</td></tr>
 <tr><td><code>Renderer</code></td><td>struct</td><td><code>pub struct Renderer</code></td><td>Quad assembler for one frame: turns prepared tiles into draw items and projects their corners into clip space. Construct it once and reuse it across frames; it holds only the field of view.</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="module-reusable_upload_buffer"><a class="header" href="#module-reusable_upload_buffer">Module <code>reusable_upload_buffer</code></a></h3>
+<p>A vertex or index buffer written from CPU bytes every frame without reallocating in steady state.</p>
+<p>A renderer that creates a fresh <code>wgpu</code> buffer per draw list pays an allocation and a bind-group rebind every frame even when the payload’s size never changes. [<code>ReusableUploadBuffer</code>] keeps one allocation and grows it only when a payload outgrows its capacity, so a steady frame writes into an existing buffer. The same type backs the native surface renderer and the browser canvas, which consume the identical per-frame upload pattern.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Item</th><th>Kind</th><th>Signature</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>UPLOAD_BUFFER_ALIGNMENT_BYTES</code></td><td>const</td><td><code>pub const UPLOAD_BUFFER_ALIGNMENT_BYTES: u64</code></td><td>Alignment every upload payload and buffer size must observe: the <code>wgpu</code> copy alignment, which <code>queue.write_buffer</code> enforces on both the offset and the payload length.</td></tr>
+<tr><td><code>UPLOAD_BUFFER_GROWTH_FACTOR</code></td><td>const</td><td><code>pub const UPLOAD_BUFFER_GROWTH_FACTOR: u64</code></td><td>Factor a reusable upload buffer grows by when a payload outgrows it, so repeated small growths cost a logarithmic number of allocations instead of one per frame.</td></tr>
+<tr><td><code>ReusableUploadBuffer</code></td><td>struct</td><td><code>pub struct ReusableUploadBuffer</code></td><td>A vertex or index buffer written from CPU-side bytes every frame. The allocation is created on the first upload and grown only when a payload outgrows its capacity, so a steady-state frame writes into an existing buffer rather than creating one; the capacity is the high-water mark of every payload the slot has carried.</td></tr>
 </tbody>
 </table>
 </div>
@@ -6996,6 +7031,25 @@ offline graph.</li>
 </tbody>
 </table>
 </div>
+<h3 id="module-tile_pipeline"><a class="header" href="#module-tile_pipeline">Module <code>tile_pipeline</code></a></h3>
+<p>The one GPU pipeline every host draws tile quads with.</p>
+<p>The native <a href="crate::headless"><code>headless</code></a> and <a href="crate::surface"><code>surface</code></a> renderers and the WebAssembly canvas bind the same WGSL, the same vertex layout, the same alpha-blending target state and the same sampler. Each host keeps only its own upload and draw methods; the pipeline definition lives here so the three cannot drift apart.</p>
+<p>Vertex positions arrive already in clip space (the camera transform runs on the CPU in <code>f64</code>; see <a href="crate::renderer::Renderer::tile_vertices_in_clip_space"><code>Renderer::tile_vertices_in_clip_space</code></a>), so the vertex stage is a pass-through and the fragment stage samples the tile texture, multiplying its alpha by the quad’s opacity.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Item</th><th>Kind</th><th>Signature</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>TILE_TEXTURE_FILTER</code></td><td>const</td><td><code>pub const TILE_TEXTURE_FILTER: wgpu::FilterMode</code></td><td>Filter mode of the tile sampler. Linear interpolation gives smooth minification for both the pitched camera and fallback draws scaled up.</td></tr>
+<tr><td><code>TILE_TEXTURE_MIPMAP_FILTER</code></td><td>const</td><td><code>pub const TILE_TEXTURE_MIPMAP_FILTER: wgpu::MipmapFilterMode</code></td><td>Interpolation between mip levels. The uploaded textures carry no mip chain, so the mode never applies; linear keeps the sampler consistent should mip chains be added.</td></tr>
+<tr><td><code>TILE_TEXTURE_ADDRESS_MODE</code></td><td>const</td><td><code>pub const TILE_TEXTURE_ADDRESS_MODE: wgpu::AddressMode</code></td><td>Clamp sampler addressing: quads sample exactly their declared sub-window of the texture, so edge behavior never triggers.</td></tr>
+<tr><td><code>TILE_QUAD_SHADER_SOURCE</code></td><td>const</td><td><code>pub const TILE_QUAD_SHADER_SOURCE: &amp;str</code></td><td>The textured-quad shader shared by every host.</td></tr>
+<tr><td><code>create_tile_render_pipeline</code></td><td>function</td><td><code>pub fn create_tile_render_pipeline( device: &amp;wgpu::Device, surface_format: wgpu::TextureFormat, label_prefix: &amp;str, ) -&gt; wgpu::RenderPipeline</code></td><td>—</td></tr>
+<tr><td><code>create_tile_sampler</code></td><td>function</td><td><code>pub fn create_tile_sampler(device: &amp;wgpu::Device, label_prefix: &amp;str) -&gt; wgpu::Sampler</code></td><td>—</td></tr>
+</tbody>
+</table>
+</div>
 <h3 id="module-tile_scheduler"><a class="header" href="#module-tile_scheduler">Module <code>tile_scheduler</code></a></h3>
 <p>Frame-driven raster tile scheduling with parent fallback.</p>
 <p>Each frame the scheduler receives the XYZ tiles the camera needs (usually from [<code>crate::projection::tiles_covering</code>] on the camera footprint). For every requested tile it reports one readiness:</p>
@@ -7046,7 +7100,7 @@ offline graph.</li>
 <p>Shared vector-tile base pipeline: one scheduler that fetches a vector tileset through the [<code>VectorTileProvider</code>] trait, decodes each tile once, styles it, and answers the overlay primitives the frame draws beneath its own overlays.</p>
 <p>Every target serves its vector base through this one implementation, so the native surfaces and the browser cannot drift in what a tile paints. The scheduler owns two caches:</p>
 <ul>
-<li><strong>Decoded tiles</strong>, keyed by the tile address: a tile’s bytes are fetched and decoded once and never again while it stays cached; a style change restyles the decoded tile instead of refetching it. - <strong>Styled geometry</strong>, keyed by the tile address, the style revision and the style’s zoom bucket: the style’s zoom span (<code>min_zoom</code>/<code>max_zoom</code>) and width stops are evaluated at the camera’s zoom level, so a camera pan across a width stop repaints the tile from the style it already carries — no refetch, no decode. The zoom level quantizes to [<code>VECTOR_BASE_STYLE_ZOOM_QUANTIZATION_STEPS_PER_LEVEL</code>] steps per level so a continuous zoom gesture cannot grow the styled cache without bound.</li>
+<li><strong>Decoded tiles</strong>, keyed by the tile address: a tile’s bytes are fetched and decoded once and never again while it stays cached; a style change restyles the decoded tile instead of refetching it. - <strong>Styled geometry</strong>, keyed by the tile address, the style revision and the style’s zoom bucket: the style’s zoom span (<code>minimum_zoom</code>/<code>maximum_zoom</code>) and width stops are evaluated at the camera’s zoom level, so a camera pan across a width stop repaints the tile from the style it already carries — no refetch, no decode. The zoom level quantizes to [<code>VECTOR_BASE_STYLE_ZOOM_QUANTIZATION_STEPS_PER_LEVEL</code>] steps per level so a continuous zoom gesture cannot grow the styled cache without bound.</li>
 </ul>
 <p>A tile that fails to fetch or decode does not fail the frame: the scheduler skips it, keeps painting the tiles that succeeded, and reports the failure in the frame’s counts and its last failure detail. The base map is one layer of a frame, never the frame’s reason to fail.</p>
 <h1 id="latency-payload-cache-deliberate-prefetch-progressive-draw"><a class="header" href="#latency-payload-cache-deliberate-prefetch-progressive-draw">Latency: payload cache, deliberate prefetch, progressive draw</a></h1>
@@ -7108,6 +7162,8 @@ offline graph.</li>
 <tr><td><code>VECTOR_STYLE_ID_BRIGHT_LIGHT</code></td><td>const</td><td><code>pub const VECTOR_STYLE_ID_BRIGHT_LIGHT: &amp;str</code></td><td>OpenFreeMap’s <strong>Bright</strong> style (the OpenMapTiles schema’s rich light palette): the named light style the vector base offers.</td></tr>
 <tr><td><code>VECTOR_STYLE_ID_FIORD_DARK</code></td><td>const</td><td><code>pub const VECTOR_STYLE_ID_FIORD_DARK: &amp;str</code></td><td>OpenFreeMap’s <strong>Fiord</strong> style: the named dark palette with legible road classes.</td></tr>
 <tr><td><code>VECTOR_STYLE_ID_POSITRON_LIGHT</code></td><td>const</td><td><code>pub const VECTOR_STYLE_ID_POSITRON_LIGHT: &amp;str</code></td><td>OpenFreeMap’s <strong>Positron</strong> style: the quiet, deliberately monochrome light palette.</td></tr>
+<tr><td><code>VECTOR_STYLE_ID_STREETS_LIGHT</code></td><td>const</td><td><code>pub const VECTOR_STYLE_ID_STREETS_LIGHT: &amp;str</code></td><td>The streets schema’s committed light palette: a fallback this project authors for tilesets whose provider terms refuse a hosted style document.</td></tr>
+<tr><td><code>VECTOR_STYLE_ID_OMV_LIGHT</code></td><td>const</td><td><code>pub const VECTOR_STYLE_ID_OMV_LIGHT: &amp;str</code></td><td>The omv schema’s committed light palette: a fallback this project authors for tilesets whose provider terms refuse a hosted style document.</td></tr>
 <tr><td><code>VECTOR_STYLE_ID_LABEL_COVERAGE_PROBE</code></td><td>const</td><td><code>pub const VECTOR_STYLE_ID_LABEL_COVERAGE_PROBE: &amp;str</code></td><td>The browser SDF coverage probe’s measurement fixture: a literal white <code>I</code> at 48 point pixels on black, painted over the committed OpenMapTiles fixture. It is not a cartographic base map; the probe uses it to isolate one glyph edge through the same vector-source path the cartographic styles use.</td></tr>
 <tr><td><code>vector_tile_style_from_id</code></td><td>function</td><td><code>pub fn vector_tile_style_from_id( style_id: &amp;str, ) -&gt; Result&lt;CompiledStyle, VectorStyleArtifactError&gt;</code></td><td>Parses and compiles the built-in style document a style id names. # Parameters - <code>style_id</code> — one of the exported <code>VECTOR_STYLE_ID_*</code> identifiers. # Returns The compiled style, ready to resolve at a frame zoom and feature. # Errors An unknown id and a malformed document both report the typed artifact error rather than a guess.</td></tr>
 <tr><td><code>VectorStyleArtifactError</code></td><td>struct</td><td><code>pub struct VectorStyleArtifactError</code></td><td>Why a style document could not be parsed into a compiled style.</td></tr>
@@ -7465,7 +7521,7 @@ offline graph.</li>
 <li><a href="#how-it-works">How it works</a> explains the rendering and navigation pipelines.</li>
 <li><a href="#performance-and-profiling">Performance and profiling</a> covers the frame budget.</li>
 </ul>
-<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=e9b7ec567d2f951a9af98a24863ae81981887cde:sha256:6945ea5f1c265cacd9dba486c9e8db4462e895c1b88a748108637f2910b9cb8f -->
+<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=20ea58b7357cc007e0576b1617ffda59142d24e7:sha256:4e65ed4ea6516b7a82d422f236b8944f9cbc202a6f7b3e45a57de6f4bfe72d64 -->
 <h1 id="android-api-reference"><a class="header" href="#android-api-reference">Android API reference</a></h1>
 <blockquote>
 <p>Generated from the SDK contract and the generated Android bindings. Do not edit this page by hand; change the contract and regenerate the documentation.</p>
@@ -7506,6 +7562,9 @@ offline graph.</li>
 <tr><td><code>instructionDisplayText</code></td><td><code>fun instructionDisplayText(composedDisplayText: String?, providerDisplayText: String?): String</code></td><td>Returns <code>String</code>.</td><td>The display text of one maneuver instruction. The composed display text wins; when it is absent the provider-authored display text renders verbatim; when neither exists the honest <code>No instruction text provided</code> line renders. The <code>Unavailable</code> instruction-text kind carries null text fields, so it renders the same honest line rather than an invented instruction. Use this for the then-line; use <code>instruction_banner_text</code> for the turn banner. # Parameters - <code>composed_display_text</code> — the banner variant composed by the contract, when present. - <code>provider_display_text</code> — the provider-authored display text, verbatim, when present. # Returns The display line, never empty for absent provider text.</td></tr>
 <tr><td><code>instructionSpeechText</code></td><td><code>fun instructionSpeechText(composedSpeechText: String?, providerSpeechText: String?): String?</code></td><td>Returns <code>String?</code>.</td><td>The speech text of one maneuver instruction. The composed speech text wins; when it is absent the provider-authored speech text is returned verbatim. When neither exists the maneuver is never spoken, so the result is null. # Parameters - <code>composed_speech_text</code> — the text-to-speech variant composed by the contract, when present. - <code>provider_speech_text</code> — the provider-authored speech text, verbatim, when present. # Returns The line to speak verbatim, or null when the provider authored none.</td></tr>
 <tr><td><code>instructionBannerText</code></td><td><code>fun instructionBannerText(composedDisplayText: String?, providerDisplayText: String?, roundaboutExitIndex: UByte?): String</code></td><td>Returns <code>String</code>.</td><td>The turn banner’s full instruction line. The line is the display text (<code>instruction_display_text</code>) followed by the roundabout exit suffix: <code> (exit &lt;index&gt;)</code> for a roundabout maneuver and nothing for every other maneuver. The then-line renders the display text alone. # Parameters - <code>composed_display_text</code> — the banner variant composed by the contract, when present. - <code>provider_display_text</code> — the provider-authored display text, verbatim, when present. - <code>roundabout_exit_index</code> — the structured exit index of a roundabout maneuver, when the contract carries one. # Returns The banner line, including the honest unavailable line when the provider authored no display text.</td></tr>
+<tr><td><code>defaultFieldOfViewDegrees</code></td><td><code>fun defaultFieldOfViewDegrees(): Double</code></td><td>Returns <code>Double</code>.</td><td>The renderer’s default perspective field of view, in degrees. A camera call that does not configure a field of view uses this value. Hosts read it from the contract instead of carrying their own copy, so a renderer change reaches every target. # Returns The default vertical field of view in degrees.</td></tr>
+<tr><td><code>maximumZoomLevel</code></td><td><code>fun maximumZoomLevel(): Double</code></td><td>Returns <code>Double</code>.</td><td>The camera’s maximum zoom level. The contract clamps every camera to this ceiling. Hosts read it from the contract instead of carrying their own copy, so a slider range or fit-bounds ceiling follows the SDK. # Returns The largest zoom level a camera accepts.</td></tr>
+<tr><td><code>metersPerDegreeLatitude</code></td><td><code>fun metersPerDegreeLatitude(): Double</code></td><td>Returns <code>Double</code>.</td><td>Meters covered by one degree of latitude on the WGS 84 mean sphere. Hosts that convert a ground distance into a latitude offset read this value from the contract instead of carrying their own approximation, so both sides use the same sphere. # Returns The mean-sphere length of one degree of latitude in meters.</td></tr>
 </tbody>
 </table>
 </div>
@@ -7723,10 +7782,12 @@ offline graph.</li>
 <tr><td><code>setProviderCredentialWithTileCache</code></td><td><code>fun setProviderCredentialWithTileCache(providerKey: String, credential: String, tileCacheDatabasePath: String, tileCacheAbsoluteMaximumBytes: ULong): Unit</code></td><td>Throws <code>SdkException</code>.</td><td>Registers the provider named by <code>provider_key</code> from one credential, exactly like <code>configure_provider_set</code>, and wraps its raster-tile provider in a disk response cache. The key names a credentialed provider that serves raster tiles and declares raster-tile caching terms. The registration installs every capability that provider serves, so one call and one credential enable the whole set. The cache is a SQLite database opened (or created) at <code>tile_cache_database_path</code> and bounded by <code>tile_cache_absolute_maximum_bytes</code>. Cached tile responses follow the tiles category’s time-to-live (thirty days by default, clamped to the provider’s declared terms ceiling); a cache miss goes to the network and back-fills the cache, so pre-warmed tiles keep rendering when the network is unavailable. Re-registration replaces the providers, including the cached raster-tile provider. # Parameters - <code>provider_key</code> — the stable key of a credentialed provider built into this SDK that serves raster tiles and declares caching terms. - <code>credential</code> — the provider credential. - <code>tile_cache_database_path</code> — non-empty absolute path of the cache database. - <code>tile_cache_absolute_maximum_bytes</code> — positive byte budget of the cache. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build, and <code>ProviderRequestRejected</code> when the provider serves no raster tiles, declares no raster-tile caching terms, or requires a credential and the supplied one is blank. Throws <code>InvalidCoordinateInput</code> when the path is empty or the byte budget is not positive, and <code>CacheOperationFailure</code> when the cache cannot be opened or refuses the quota; the detail names the reason verbatim.</td></tr>
 <tr><td><code>registerUrlTemplateRasterTileSource</code></td><td><code>fun registerUrlTemplateRasterTileSource(source: UrlTemplateRasterTileSource): Unit</code></td><td>Throws <code>SdkException</code>.</td><td>Registers a provider-neutral raster base map: any web-mercator XYZ tileset that publishes a <code>{z}/{x}/{y}</code> URL template. The registration replaces the raster-tile contract only; every other provider keeps serving. It also drops any installed tile cache, because the cache’s terms belong to the provider that installed it; a later <code>raster_tile_cache_terms</code> then throws the not-configured error rather than reporting another provider’s ceiling. Re-registering replaces the source. # Parameters - <code>source</code> — the tile source and its terms. # Errors A malformed template, a blank source name or an inverted zoom range throws <code>InvalidCoordinateInput</code> with a precise detail, and the previous source keeps serving.</td></tr>
 <tr><td><code>configureProvider</code></td><td><code>fun configureProvider(contract: ProviderContract, providerKey: String, credential: String): Unit</code></td><td>Throws <code>SdkException</code>.</td><td>Chooses the provider that serves one capability, leaving every other capability untouched. The SDK builds provider implementations into the binary under stable keys; this call is how an application selects one. A key may serve several capabilities, so an application that wants one vendor everywhere configures each capability in turn, or calls <code>configure_provider_set</code> for the all-in-one convenience. # Parameters - <code>contract</code> — the capability whose provider is being chosen. - <code>provider_key</code> — the stable key of a provider built into this SDK build. - <code>credential</code> — the provider’s credential; an empty string is accepted only for a provider that needs none. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build or serves no implementation of <code>contract</code>, <code>ProviderRequestRejected</code> when the provider declares a credential and the supplied one is blank, and the provider’s own failure when its construction fails. A refused call leaves the previously serving provider in place.</td></tr>
+<tr><td><code>setProviderBaseUrl</code></td><td><code>fun setProviderBaseUrl(providerKey: String, baseUrl: String?): Unit</code></td><td>Throws <code>SdkException</code>.</td><td>Sets or clears the base URL a provider key is configured with. The override applies to every later <code>configure_provider</code>, <code>configure_provider_set</code> and <code>set_provider_credential_with_tile_cache</code> call for the key, redirecting that provider’s requests to another http or https origin, such as a same-origin fixture server or a self-hosted deployment. It is keyed by the provider’s stable registry key and never changes the provider’s public default. A null or empty <code>base_url</code> clears the override, so the next configuration uses the public default again. The credential stays in its own parameter and never in the address. Registration makes no request; the override takes effect at the next configuration of the key. # Parameters - <code>provider_key</code> — the stable key of a provider built into this SDK. - <code>base_url</code> — the http or https origin the provider addresses, or null to restore the provider’s public default. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build and <code>ProviderRequestRejected</code> when the URL is not an http or https URL with a host, or carries userinfo, a query or a fragment. A refused call leaves the previously configured override in place.</td></tr>
 <tr><td><code>providerRegistrations</code></td><td><code>fun providerRegistrations(): List&lt;ProviderRegistration&gt;</code></td><td>Returns <code>List&lt;ProviderRegistration&gt;</code>.</td><td>Reports which provider serves each capability, in a stable order, for a settings surface or a startup check. Every capability the SDK defines appears in the answer, including the ones with no provider installed; those carry an empty key and name and <code>registered</code> false. The readback never mutates the registry.</td></tr>
 <tr><td><code>setRasterTileCacheTimeToLive</code></td><td><code>fun setRasterTileCacheTimeToLive(timeToLiveSeconds: ULong): Unit</code></td><td>Throws <code>SdkException</code>.</td><td>Overrides the installed raster-tile cache’s time-to-live in seconds. A zero value is refused, because it would expire every entry on capture and store nothing. A value above the installed provider’s declared terms ceiling is accepted, and the ceiling clamps what the cache stores; <code>raster_tile_cache_terms</code> reports the effective value. # Parameters - <code>time_to_live_seconds</code> — requested time-to-live. # Errors Throws <code>ProviderNotConfigured</code> when no tile cache is installed, naming <code>TileCache</code> as the unconfigured backing store, and <code>InvalidCoordinateInput</code> for a zero time-to-live.</td></tr>
 <tr><td><code>rasterTileCacheTerms</code></td><td><code>fun rasterTileCacheTerms(): TileCacheTerms</code></td><td>Returns <code>TileCacheTerms</code>. Throws <code>SdkException</code>.</td><td>Reads the effective raster-tile caching terms of the installed cache, for display on a settings page. Reports the time-to-live currently in force (the category default, or the last accepted override clamped to the provider’s ceiling), the provider’s declared ceiling, and the category default. Read-only: the readback never mutates the cache. # Errors Throws <code>ProviderNotConfigured</code> when no tile cache is installed, naming <code>TileCache</code> as the unconfigured backing store.</td></tr>
 <tr><td><code>subscribeToDiagnosticEvents</code></td><td><code>fun subscribeToDiagnosticEvents(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity): Unit</code></td><td>—</td><td>Subscribes <code>listener</code> to the SDK’s structured log events. Only events at <code>minimum_severity</code> or above are delivered. Coordinates inside event messages are rounded before delivery, and API keys are never included. Listener callbacks run on the threads that produce the events and must not block. Subscribing an already subscribed listener replaces its severity threshold. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered.</td></tr>
+<tr><td><code>subscribeToDiagnosticEventsWithSubscription</code></td><td><code>fun subscribeToDiagnosticEventsWithSubscription(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity): DiagnosticSubscription</code></td><td>Returns <code>DiagnosticSubscription</code>.</td><td>Subscribes <code>listener</code> to the SDK’s structured log events and answers a handle that owns exactly this registration: closing the handle removes the registration, so the listener stops receiving live events. Only events at <code>minimum_severity</code> or above are delivered. Listener callbacks run on the threads that produce the events and must not block. A subscription at <code>Debug</code> or <code>Trace</code> also lowers the recording severity, and that severity never raises back. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered. # Returns The handle that owns the registration and removes it when closed.</td></tr>
 <tr><td><code>flushRecentDiagnosticEvents</code></td><td><code>fun flushRecentDiagnosticEvents(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity, maximumCount: UInt): UInt</code></td><td>Returns <code>UInt</code>.</td><td>Delivers up to <code>maximum_count</code> of the most recent buffered events at <code>minimum_severity</code> or above to the listener, oldest first, and returns how many were delivered. The flush does not remove events, so a later flush can deliver them again. The flush is bounded and synchronous; the listener must not block. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered. - <code>maximum_count</code> — upper bound on delivered events. # Returns The number of events delivered.</td></tr>
 <tr><td><code>setResponseExcerptCapture</code></td><td><code>fun setResponseExcerptCapture(enabled: Boolean): Unit</code></td><td>—</td><td>Enables or disables the bounded, redacted response prefix carried by provider request observations. The switch is off by default. While it is on, each provider request observation carries the first 512 bytes of the response body in <code>ProviderRequestTrace.response_excerpt</code>, truncated on a character boundary, with credential-bearing JSON members and <code>name=value</code> assignments replaced by <code>***</code>. Turning it off empties the field on the observations that follow. The switch is process-wide. # Parameters - <code>enabled</code> — whether observations capture the response prefix.</td></tr>
 <tr><td><code>latestProviderFailureDiagnostics</code></td><td><code>fun latestProviderFailureDiagnostics(): List&lt;ProviderFailureDiagnostic&gt;</code></td><td>Returns <code>List&lt;ProviderFailureDiagnostic&gt;</code>.</td><td>Returns the retained diagnostics of failed provider calls made by foreign provider implementations, oldest first. A failure is recorded whether the implementation threw one of the contract’s <code>SdkError</code> variants or failed without a mapped error. The buffer keeps a bounded number of the most recent failures and drops older ones. Reading is non-destructive: the call neither records nor clears entries. The typed error still surfaces at the failing call; this readback lets a failure be classified after the fact. See <code>ProviderFailureDiagnostic</code> for the fields of an entry. # Returns The retained entries, oldest first.</td></tr>
@@ -7912,6 +7973,19 @@ offline graph.</li>
 </thead>
 <tbody>
 <tr><td><code>onDiagnosticEvent</code></td><td><code>fun onDiagnosticEvent(event: LogEvent): Unit</code></td><td>—</td><td>Receives one structured event, already gated by the subscription’s minimum severity.</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="diagnosticsubscription"><a class="header" href="#diagnosticsubscription">DiagnosticSubscription</a></h3>
+<p>Handle for exactly one diagnostics listener registration. Cancelling it removes that registration; cancelling it again is a no-op, and dropping the handle does not remove the registration.</p>
+<p><strong>Members</strong></p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Member</th><th>Signature</th><th>Returns / errors</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cancel</code></td><td><code>fun cancel(): Unit</code></td><td>—</td><td>Removes the registration this handle owns, so its listener stops receiving live events from the next event on. Cancelling an already cancelled subscription changes nothing. Named <code>cancel</code> because UniFFI generates a <code>close</code> for the object handle itself.</td></tr>
 </tbody>
 </table>
 </div>
@@ -9468,7 +9542,7 @@ offline graph.</li>
 <li><a href="#turn-by-turn-navigation-1">Turn-by-turn navigation</a></li>
 <li><a href="#offline-maps-1">Offline maps</a></li>
 </ul>
-<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=e9b7ec567d2f951a9af98a24863ae81981887cde:sha256:6945ea5f1c265cacd9dba486c9e8db4462e895c1b88a748108637f2910b9cb8f -->
+<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=20ea58b7357cc007e0576b1617ffda59142d24e7:sha256:4e65ed4ea6516b7a82d422f236b8944f9cbc202a6f7b3e45a57de6f4bfe72d64 -->
 <h1 id="ios-api-reference"><a class="header" href="#ios-api-reference">iOS API reference</a></h1>
 <blockquote>
 <p>Generated from the SDK contract and the generated Swift bindings. Do not edit this page by hand; change the contract and regenerate the documentation.</p>
@@ -9509,6 +9583,9 @@ offline graph.</li>
 <tr><td><code>instructionDisplayText</code></td><td><code>func instructionDisplayText(composedDisplayText: String?, providerDisplayText: String?) -&gt; String</code></td><td>Returns <code>String</code>.</td><td>The display text of one maneuver instruction. The composed display text wins; when it is absent the provider-authored display text renders verbatim; when neither exists the honest <code>No instruction text provided</code> line renders. The <code>Unavailable</code> instruction-text kind carries null text fields, so it renders the same honest line rather than an invented instruction. Use this for the then-line; use <code>instruction_banner_text</code> for the turn banner. # Parameters - <code>composed_display_text</code> — the banner variant composed by the contract, when present. - <code>provider_display_text</code> — the provider-authored display text, verbatim, when present. # Returns The display line, never empty for absent provider text.</td></tr>
 <tr><td><code>instructionSpeechText</code></td><td><code>func instructionSpeechText(composedSpeechText: String?, providerSpeechText: String?) -&gt; String?</code></td><td>Returns <code>String?</code>.</td><td>The speech text of one maneuver instruction. The composed speech text wins; when it is absent the provider-authored speech text is returned verbatim. When neither exists the maneuver is never spoken, so the result is null. # Parameters - <code>composed_speech_text</code> — the text-to-speech variant composed by the contract, when present. - <code>provider_speech_text</code> — the provider-authored speech text, verbatim, when present. # Returns The line to speak verbatim, or null when the provider authored none.</td></tr>
 <tr><td><code>instructionBannerText</code></td><td><code>func instructionBannerText(composedDisplayText: String?, providerDisplayText: String?, roundaboutExitIndex: UInt8?) -&gt; String</code></td><td>Returns <code>String</code>.</td><td>The turn banner’s full instruction line. The line is the display text (<code>instruction_display_text</code>) followed by the roundabout exit suffix: <code> (exit &lt;index&gt;)</code> for a roundabout maneuver and nothing for every other maneuver. The then-line renders the display text alone. # Parameters - <code>composed_display_text</code> — the banner variant composed by the contract, when present. - <code>provider_display_text</code> — the provider-authored display text, verbatim, when present. - <code>roundabout_exit_index</code> — the structured exit index of a roundabout maneuver, when the contract carries one. # Returns The banner line, including the honest unavailable line when the provider authored no display text.</td></tr>
+<tr><td><code>defaultFieldOfViewDegrees</code></td><td><code>func defaultFieldOfViewDegrees() -&gt; Double</code></td><td>Returns <code>Double</code>.</td><td>The renderer’s default perspective field of view, in degrees. A camera call that does not configure a field of view uses this value. Hosts read it from the contract instead of carrying their own copy, so a renderer change reaches every target. # Returns The default vertical field of view in degrees.</td></tr>
+<tr><td><code>maximumZoomLevel</code></td><td><code>func maximumZoomLevel() -&gt; Double</code></td><td>Returns <code>Double</code>.</td><td>The camera’s maximum zoom level. The contract clamps every camera to this ceiling. Hosts read it from the contract instead of carrying their own copy, so a slider range or fit-bounds ceiling follows the SDK. # Returns The largest zoom level a camera accepts.</td></tr>
+<tr><td><code>metersPerDegreeLatitude</code></td><td><code>func metersPerDegreeLatitude() -&gt; Double</code></td><td>Returns <code>Double</code>.</td><td>Meters covered by one degree of latitude on the WGS 84 mean sphere. Hosts that convert a ground distance into a latitude offset read this value from the contract instead of carrying their own approximation, so both sides use the same sphere. # Returns The mean-sphere length of one degree of latitude in meters.</td></tr>
 </tbody>
 </table>
 </div>
@@ -9726,10 +9803,12 @@ offline graph.</li>
 <tr><td><code>setProviderCredentialWithTileCache</code></td><td><code>func setProviderCredentialWithTileCache(providerKey: String, credential: String, tileCacheDatabasePath: String, tileCacheAbsoluteMaximumBytes: UInt64) throws</code></td><td>Throws <code>SdkError</code>.</td><td>Registers the provider named by <code>provider_key</code> from one credential, exactly like <code>configure_provider_set</code>, and wraps its raster-tile provider in a disk response cache. The key names a credentialed provider that serves raster tiles and declares raster-tile caching terms. The registration installs every capability that provider serves, so one call and one credential enable the whole set. The cache is a SQLite database opened (or created) at <code>tile_cache_database_path</code> and bounded by <code>tile_cache_absolute_maximum_bytes</code>. Cached tile responses follow the tiles category’s time-to-live (thirty days by default, clamped to the provider’s declared terms ceiling); a cache miss goes to the network and back-fills the cache, so pre-warmed tiles keep rendering when the network is unavailable. Re-registration replaces the providers, including the cached raster-tile provider. # Parameters - <code>provider_key</code> — the stable key of a credentialed provider built into this SDK that serves raster tiles and declares caching terms. - <code>credential</code> — the provider credential. - <code>tile_cache_database_path</code> — non-empty absolute path of the cache database. - <code>tile_cache_absolute_maximum_bytes</code> — positive byte budget of the cache. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build, and <code>ProviderRequestRejected</code> when the provider serves no raster tiles, declares no raster-tile caching terms, or requires a credential and the supplied one is blank. Throws <code>InvalidCoordinateInput</code> when the path is empty or the byte budget is not positive, and <code>CacheOperationFailure</code> when the cache cannot be opened or refuses the quota; the detail names the reason verbatim.</td></tr>
 <tr><td><code>registerUrlTemplateRasterTileSource</code></td><td><code>func registerUrlTemplateRasterTileSource(source: UrlTemplateRasterTileSource) throws</code></td><td>Throws <code>SdkError</code>.</td><td>Registers a provider-neutral raster base map: any web-mercator XYZ tileset that publishes a <code>{z}/{x}/{y}</code> URL template. The registration replaces the raster-tile contract only; every other provider keeps serving. It also drops any installed tile cache, because the cache’s terms belong to the provider that installed it; a later <code>raster_tile_cache_terms</code> then throws the not-configured error rather than reporting another provider’s ceiling. Re-registering replaces the source. # Parameters - <code>source</code> — the tile source and its terms. # Errors A malformed template, a blank source name or an inverted zoom range throws <code>InvalidCoordinateInput</code> with a precise detail, and the previous source keeps serving.</td></tr>
 <tr><td><code>configureProvider</code></td><td><code>func configureProvider(contract: ProviderContract, providerKey: String, credential: String) throws</code></td><td>Throws <code>SdkError</code>.</td><td>Chooses the provider that serves one capability, leaving every other capability untouched. The SDK builds provider implementations into the binary under stable keys; this call is how an application selects one. A key may serve several capabilities, so an application that wants one vendor everywhere configures each capability in turn, or calls <code>configure_provider_set</code> for the all-in-one convenience. # Parameters - <code>contract</code> — the capability whose provider is being chosen. - <code>provider_key</code> — the stable key of a provider built into this SDK build. - <code>credential</code> — the provider’s credential; an empty string is accepted only for a provider that needs none. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build or serves no implementation of <code>contract</code>, <code>ProviderRequestRejected</code> when the provider declares a credential and the supplied one is blank, and the provider’s own failure when its construction fails. A refused call leaves the previously serving provider in place.</td></tr>
+<tr><td><code>setProviderBaseUrl</code></td><td><code>func setProviderBaseUrl(providerKey: String, baseUrl: String?) throws</code></td><td>Throws <code>SdkError</code>.</td><td>Sets or clears the base URL a provider key is configured with. The override applies to every later <code>configure_provider</code>, <code>configure_provider_set</code> and <code>set_provider_credential_with_tile_cache</code> call for the key, redirecting that provider’s requests to another http or https origin, such as a same-origin fixture server or a self-hosted deployment. It is keyed by the provider’s stable registry key and never changes the provider’s public default. A null or empty <code>base_url</code> clears the override, so the next configuration uses the public default again. The credential stays in its own parameter and never in the address. Registration makes no request; the override takes effect at the next configuration of the key. # Parameters - <code>provider_key</code> — the stable key of a provider built into this SDK. - <code>base_url</code> — the http or https origin the provider addresses, or null to restore the provider’s public default. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build and <code>ProviderRequestRejected</code> when the URL is not an http or https URL with a host, or carries userinfo, a query or a fragment. A refused call leaves the previously configured override in place.</td></tr>
 <tr><td><code>providerRegistrations</code></td><td><code>func providerRegistrations() -&gt; [ProviderRegistration]</code></td><td>Returns <code>[ProviderRegistration]</code>.</td><td>Reports which provider serves each capability, in a stable order, for a settings surface or a startup check. Every capability the SDK defines appears in the answer, including the ones with no provider installed; those carry an empty key and name and <code>registered</code> false. The readback never mutates the registry.</td></tr>
 <tr><td><code>setRasterTileCacheTimeToLive</code></td><td><code>func setRasterTileCacheTimeToLive(timeToLiveSeconds: UInt64) throws</code></td><td>Throws <code>SdkError</code>.</td><td>Overrides the installed raster-tile cache’s time-to-live in seconds. A zero value is refused, because it would expire every entry on capture and store nothing. A value above the installed provider’s declared terms ceiling is accepted, and the ceiling clamps what the cache stores; <code>raster_tile_cache_terms</code> reports the effective value. # Parameters - <code>time_to_live_seconds</code> — requested time-to-live. # Errors Throws <code>ProviderNotConfigured</code> when no tile cache is installed, naming <code>TileCache</code> as the unconfigured backing store, and <code>InvalidCoordinateInput</code> for a zero time-to-live.</td></tr>
 <tr><td><code>rasterTileCacheTerms</code></td><td><code>func rasterTileCacheTerms() throws -&gt; TileCacheTerms</code></td><td>Returns <code>TileCacheTerms</code>. Throws <code>SdkError</code>.</td><td>Reads the effective raster-tile caching terms of the installed cache, for display on a settings page. Reports the time-to-live currently in force (the category default, or the last accepted override clamped to the provider’s ceiling), the provider’s declared ceiling, and the category default. Read-only: the readback never mutates the cache. # Errors Throws <code>ProviderNotConfigured</code> when no tile cache is installed, naming <code>TileCache</code> as the unconfigured backing store.</td></tr>
 <tr><td><code>subscribeToDiagnosticEvents</code></td><td><code>func subscribeToDiagnosticEvents(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity)</code></td><td>—</td><td>Subscribes <code>listener</code> to the SDK’s structured log events. Only events at <code>minimum_severity</code> or above are delivered. Coordinates inside event messages are rounded before delivery, and API keys are never included. Listener callbacks run on the threads that produce the events and must not block. Subscribing an already subscribed listener replaces its severity threshold. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered.</td></tr>
+<tr><td><code>subscribeToDiagnosticEventsWithSubscription</code></td><td><code>func subscribeToDiagnosticEventsWithSubscription(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity) -&gt; DiagnosticSubscription</code></td><td>Returns <code>DiagnosticSubscription</code>.</td><td>Subscribes <code>listener</code> to the SDK’s structured log events and answers a handle that owns exactly this registration: closing the handle removes the registration, so the listener stops receiving live events. Only events at <code>minimum_severity</code> or above are delivered. Listener callbacks run on the threads that produce the events and must not block. A subscription at <code>Debug</code> or <code>Trace</code> also lowers the recording severity, and that severity never raises back. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered. # Returns The handle that owns the registration and removes it when closed.</td></tr>
 <tr><td><code>flushRecentDiagnosticEvents</code></td><td><code>func flushRecentDiagnosticEvents(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity, maximumCount: UInt32) -&gt; UInt32</code></td><td>Returns <code>UInt32</code>.</td><td>Delivers up to <code>maximum_count</code> of the most recent buffered events at <code>minimum_severity</code> or above to the listener, oldest first, and returns how many were delivered. The flush does not remove events, so a later flush can deliver them again. The flush is bounded and synchronous; the listener must not block. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered. - <code>maximum_count</code> — upper bound on delivered events. # Returns The number of events delivered.</td></tr>
 <tr><td><code>setResponseExcerptCapture</code></td><td><code>func setResponseExcerptCapture(enabled: Bool)</code></td><td>—</td><td>Enables or disables the bounded, redacted response prefix carried by provider request observations. The switch is off by default. While it is on, each provider request observation carries the first 512 bytes of the response body in <code>ProviderRequestTrace.response_excerpt</code>, truncated on a character boundary, with credential-bearing JSON members and <code>name=value</code> assignments replaced by <code>***</code>. Turning it off empties the field on the observations that follow. The switch is process-wide. # Parameters - <code>enabled</code> — whether observations capture the response prefix.</td></tr>
 <tr><td><code>latestProviderFailureDiagnostics</code></td><td><code>func latestProviderFailureDiagnostics() -&gt; [ProviderFailureDiagnostic]</code></td><td>Returns <code>[ProviderFailureDiagnostic]</code>.</td><td>Returns the retained diagnostics of failed provider calls made by foreign provider implementations, oldest first. A failure is recorded whether the implementation threw one of the contract’s <code>SdkError</code> variants or failed without a mapped error. The buffer keeps a bounded number of the most recent failures and drops older ones. Reading is non-destructive: the call neither records nor clears entries. The typed error still surfaces at the failing call; this readback lets a failure be classified after the fact. See <code>ProviderFailureDiagnostic</code> for the fields of an entry. # Returns The retained entries, oldest first.</td></tr>
@@ -9915,6 +9994,19 @@ offline graph.</li>
 </thead>
 <tbody>
 <tr><td><code>onDiagnosticEvent</code></td><td><code>func onDiagnosticEvent(event: LogEvent)</code></td><td>—</td><td>Receives one structured event, already gated by the subscription’s minimum severity.</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="diagnosticsubscription-1"><a class="header" href="#diagnosticsubscription-1">DiagnosticSubscription</a></h3>
+<p>Handle for exactly one diagnostics listener registration. Cancelling it removes that registration; cancelling it again is a no-op, and dropping the handle does not remove the registration.</p>
+<p><strong>Members</strong></p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Member</th><th>Signature</th><th>Returns / errors</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cancel</code></td><td><code>func cancel()</code></td><td>—</td><td>Removes the registration this handle owns, so its listener stops receiving live events from the next event on. Cancelling an already cancelled subscription changes nothing. Named <code>cancel</code> because UniFFI generates a <code>close</code> for the object handle itself.</td></tr>
 </tbody>
 </table>
 </div>
@@ -11471,7 +11563,7 @@ offline graph.</li>
 <li><a href="#turn-by-turn-navigation-1">Turn-by-turn navigation</a></li>
 <li><a href="#offline-maps-1">Offline maps</a></li>
 </ul>
-<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=e9b7ec567d2f951a9af98a24863ae81981887cde:sha256:6945ea5f1c265cacd9dba486c9e8db4462e895c1b88a748108637f2910b9cb8f -->
+<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=20ea58b7357cc007e0576b1617ffda59142d24e7:sha256:4e65ed4ea6516b7a82d422f236b8944f9cbc202a6f7b3e45a57de6f4bfe72d64 -->
 <h1 id="react-native-api-reference"><a class="header" href="#react-native-api-reference">React Native API reference</a></h1>
 <blockquote>
 <p>Generated from the SDK contract and the generated React Native bindings. Do not edit this page by hand; change the contract and regenerate the documentation.</p>
@@ -11512,6 +11604,9 @@ offline graph.</li>
 <tr><td><code>instructionDisplayText</code></td><td><code>instructionDisplayText(composedDisplayText: string | undefined, providerDisplayText: string | undefined): string</code></td><td>Returns <code>string</code>.</td><td>The display text of one maneuver instruction. The composed display text wins; when it is absent the provider-authored display text renders verbatim; when neither exists the honest <code>No instruction text provided</code> line renders. The <code>Unavailable</code> instruction-text kind carries null text fields, so it renders the same honest line rather than an invented instruction. Use this for the then-line; use <code>instruction_banner_text</code> for the turn banner. # Parameters - <code>composed_display_text</code> — the banner variant composed by the contract, when present. - <code>provider_display_text</code> — the provider-authored display text, verbatim, when present. # Returns The display line, never empty for absent provider text.</td></tr>
 <tr><td><code>instructionSpeechText</code></td><td><code>instructionSpeechText(composedSpeechText: string | undefined, providerSpeechText: string | undefined): string | undefined</code></td><td>Returns <code>string | undefined</code>.</td><td>The speech text of one maneuver instruction. The composed speech text wins; when it is absent the provider-authored speech text is returned verbatim. When neither exists the maneuver is never spoken, so the result is null. # Parameters - <code>composed_speech_text</code> — the text-to-speech variant composed by the contract, when present. - <code>provider_speech_text</code> — the provider-authored speech text, verbatim, when present. # Returns The line to speak verbatim, or null when the provider authored none.</td></tr>
 <tr><td><code>instructionBannerText</code></td><td><code>instructionBannerText(composedDisplayText: string | undefined, providerDisplayText: string | undefined, roundaboutExitIndex: number | undefined): string</code></td><td>Returns <code>string</code>.</td><td>The turn banner’s full instruction line. The line is the display text (<code>instruction_display_text</code>) followed by the roundabout exit suffix: <code> (exit &lt;index&gt;)</code> for a roundabout maneuver and nothing for every other maneuver. The then-line renders the display text alone. # Parameters - <code>composed_display_text</code> — the banner variant composed by the contract, when present. - <code>provider_display_text</code> — the provider-authored display text, verbatim, when present. - <code>roundabout_exit_index</code> — the structured exit index of a roundabout maneuver, when the contract carries one. # Returns The banner line, including the honest unavailable line when the provider authored no display text.</td></tr>
+<tr><td><code>defaultFieldOfViewDegrees</code></td><td><code>defaultFieldOfViewDegrees(): number</code></td><td>Returns <code>number</code>.</td><td>The renderer’s default perspective field of view, in degrees. A camera call that does not configure a field of view uses this value. Hosts read it from the contract instead of carrying their own copy, so a renderer change reaches every target. # Returns The default vertical field of view in degrees.</td></tr>
+<tr><td><code>maximumZoomLevel</code></td><td><code>maximumZoomLevel(): number</code></td><td>Returns <code>number</code>.</td><td>The camera’s maximum zoom level. The contract clamps every camera to this ceiling. Hosts read it from the contract instead of carrying their own copy, so a slider range or fit-bounds ceiling follows the SDK. # Returns The largest zoom level a camera accepts.</td></tr>
+<tr><td><code>metersPerDegreeLatitude</code></td><td><code>metersPerDegreeLatitude(): number</code></td><td>Returns <code>number</code>.</td><td>Meters covered by one degree of latitude on the WGS 84 mean sphere. Hosts that convert a ground distance into a latitude offset read this value from the contract instead of carrying their own approximation, so both sides use the same sphere. # Returns The mean-sphere length of one degree of latitude in meters.</td></tr>
 </tbody>
 </table>
 </div>
@@ -11729,10 +11824,12 @@ offline graph.</li>
 <tr><td><code>setProviderCredentialWithTileCache</code></td><td><code>setProviderCredentialWithTileCache(providerKey: string, credential: string, tileCacheDatabasePath: string, tileCacheAbsoluteMaximumBytes: bigint): void</code></td><td>Throws <code>SdkError</code>.</td><td>Registers the provider named by <code>provider_key</code> from one credential, exactly like <code>configure_provider_set</code>, and wraps its raster-tile provider in a disk response cache. The key names a credentialed provider that serves raster tiles and declares raster-tile caching terms. The registration installs every capability that provider serves, so one call and one credential enable the whole set. The cache is a SQLite database opened (or created) at <code>tile_cache_database_path</code> and bounded by <code>tile_cache_absolute_maximum_bytes</code>. Cached tile responses follow the tiles category’s time-to-live (thirty days by default, clamped to the provider’s declared terms ceiling); a cache miss goes to the network and back-fills the cache, so pre-warmed tiles keep rendering when the network is unavailable. Re-registration replaces the providers, including the cached raster-tile provider. # Parameters - <code>provider_key</code> — the stable key of a credentialed provider built into this SDK that serves raster tiles and declares caching terms. - <code>credential</code> — the provider credential. - <code>tile_cache_database_path</code> — non-empty absolute path of the cache database. - <code>tile_cache_absolute_maximum_bytes</code> — positive byte budget of the cache. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build, and <code>ProviderRequestRejected</code> when the provider serves no raster tiles, declares no raster-tile caching terms, or requires a credential and the supplied one is blank. Throws <code>InvalidCoordinateInput</code> when the path is empty or the byte budget is not positive, and <code>CacheOperationFailure</code> when the cache cannot be opened or refuses the quota; the detail names the reason verbatim.</td></tr>
 <tr><td><code>registerUrlTemplateRasterTileSource</code></td><td><code>registerUrlTemplateRasterTileSource(source: UrlTemplateRasterTileSource): void</code></td><td>Throws <code>SdkError</code>.</td><td>Registers a provider-neutral raster base map: any web-mercator XYZ tileset that publishes a <code>{z}/{x}/{y}</code> URL template. The registration replaces the raster-tile contract only; every other provider keeps serving. It also drops any installed tile cache, because the cache’s terms belong to the provider that installed it; a later <code>raster_tile_cache_terms</code> then throws the not-configured error rather than reporting another provider’s ceiling. Re-registering replaces the source. # Parameters - <code>source</code> — the tile source and its terms. # Errors A malformed template, a blank source name or an inverted zoom range throws <code>InvalidCoordinateInput</code> with a precise detail, and the previous source keeps serving.</td></tr>
 <tr><td><code>configureProvider</code></td><td><code>configureProvider(contract: ProviderContract, providerKey: string, credential: string): void</code></td><td>Throws <code>SdkError</code>.</td><td>Chooses the provider that serves one capability, leaving every other capability untouched. The SDK builds provider implementations into the binary under stable keys; this call is how an application selects one. A key may serve several capabilities, so an application that wants one vendor everywhere configures each capability in turn, or calls <code>configure_provider_set</code> for the all-in-one convenience. # Parameters - <code>contract</code> — the capability whose provider is being chosen. - <code>provider_key</code> — the stable key of a provider built into this SDK build. - <code>credential</code> — the provider’s credential; an empty string is accepted only for a provider that needs none. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build or serves no implementation of <code>contract</code>, <code>ProviderRequestRejected</code> when the provider declares a credential and the supplied one is blank, and the provider’s own failure when its construction fails. A refused call leaves the previously serving provider in place.</td></tr>
+<tr><td><code>setProviderBaseUrl</code></td><td><code>setProviderBaseUrl(providerKey: string, baseUrl: string | undefined): void</code></td><td>Throws <code>SdkError</code>.</td><td>Sets or clears the base URL a provider key is configured with. The override applies to every later <code>configure_provider</code>, <code>configure_provider_set</code> and <code>set_provider_credential_with_tile_cache</code> call for the key, redirecting that provider’s requests to another http or https origin, such as a same-origin fixture server or a self-hosted deployment. It is keyed by the provider’s stable registry key and never changes the provider’s public default. A null or empty <code>base_url</code> clears the override, so the next configuration uses the public default again. The credential stays in its own parameter and never in the address. Registration makes no request; the override takes effect at the next configuration of the key. # Parameters - <code>provider_key</code> — the stable key of a provider built into this SDK. - <code>base_url</code> — the http or https origin the provider addresses, or null to restore the provider’s public default. # Errors Throws <code>ProviderNotConfigured</code> when the key is unknown to this build and <code>ProviderRequestRejected</code> when the URL is not an http or https URL with a host, or carries userinfo, a query or a fragment. A refused call leaves the previously configured override in place.</td></tr>
 <tr><td><code>providerRegistrations</code></td><td><code>providerRegistrations(): ProviderRegistration[]</code></td><td>Returns <code>ProviderRegistration[]</code>.</td><td>Reports which provider serves each capability, in a stable order, for a settings surface or a startup check. Every capability the SDK defines appears in the answer, including the ones with no provider installed; those carry an empty key and name and <code>registered</code> false. The readback never mutates the registry.</td></tr>
 <tr><td><code>setRasterTileCacheTimeToLive</code></td><td><code>setRasterTileCacheTimeToLive(timeToLiveSeconds: bigint): void</code></td><td>Throws <code>SdkError</code>.</td><td>Overrides the installed raster-tile cache’s time-to-live in seconds. A zero value is refused, because it would expire every entry on capture and store nothing. A value above the installed provider’s declared terms ceiling is accepted, and the ceiling clamps what the cache stores; <code>raster_tile_cache_terms</code> reports the effective value. # Parameters - <code>time_to_live_seconds</code> — requested time-to-live. # Errors Throws <code>ProviderNotConfigured</code> when no tile cache is installed, naming <code>TileCache</code> as the unconfigured backing store, and <code>InvalidCoordinateInput</code> for a zero time-to-live.</td></tr>
 <tr><td><code>rasterTileCacheTerms</code></td><td><code>rasterTileCacheTerms(): TileCacheTerms</code></td><td>Returns <code>TileCacheTerms</code>. Throws <code>SdkError</code>.</td><td>Reads the effective raster-tile caching terms of the installed cache, for display on a settings page. Reports the time-to-live currently in force (the category default, or the last accepted override clamped to the provider’s ceiling), the provider’s declared ceiling, and the category default. Read-only: the readback never mutates the cache. # Errors Throws <code>ProviderNotConfigured</code> when no tile cache is installed, naming <code>TileCache</code> as the unconfigured backing store.</td></tr>
 <tr><td><code>subscribeToDiagnosticEvents</code></td><td><code>subscribeToDiagnosticEvents(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity): void</code></td><td>—</td><td>Subscribes <code>listener</code> to the SDK’s structured log events. Only events at <code>minimum_severity</code> or above are delivered. Coordinates inside event messages are rounded before delivery, and API keys are never included. Listener callbacks run on the threads that produce the events and must not block. Subscribing an already subscribed listener replaces its severity threshold. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered.</td></tr>
+<tr><td><code>subscribeToDiagnosticEventsWithSubscription</code></td><td><code>subscribeToDiagnosticEventsWithSubscription(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity): DiagnosticSubscription</code></td><td>Returns <code>DiagnosticSubscription</code>.</td><td>Subscribes <code>listener</code> to the SDK’s structured log events and answers a handle that owns exactly this registration: closing the handle removes the registration, so the listener stops receiving live events. Only events at <code>minimum_severity</code> or above are delivered. Listener callbacks run on the threads that produce the events and must not block. A subscription at <code>Debug</code> or <code>Trace</code> also lowers the recording severity, and that severity never raises back. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered. # Returns The handle that owns the registration and removes it when closed.</td></tr>
 <tr><td><code>flushRecentDiagnosticEvents</code></td><td><code>flushRecentDiagnosticEvents(listener: SdkDiagnosticEventListener, minimumSeverity: SdkLogSeverity, maximumCount: number): number</code></td><td>Returns <code>number</code>.</td><td>Delivers up to <code>maximum_count</code> of the most recent buffered events at <code>minimum_severity</code> or above to the listener, oldest first, and returns how many were delivered. The flush does not remove events, so a later flush can deliver them again. The flush is bounded and synchronous; the listener must not block. # Parameters - <code>listener</code> — the diagnostics listener. - <code>minimum_severity</code> — lowest severity delivered. - <code>maximum_count</code> — upper bound on delivered events. # Returns The number of events delivered.</td></tr>
 <tr><td><code>setResponseExcerptCapture</code></td><td><code>setResponseExcerptCapture(enabled: boolean): void</code></td><td>—</td><td>Enables or disables the bounded, redacted response prefix carried by provider request observations. The switch is off by default. While it is on, each provider request observation carries the first 512 bytes of the response body in <code>ProviderRequestTrace.response_excerpt</code>, truncated on a character boundary, with credential-bearing JSON members and <code>name=value</code> assignments replaced by <code>***</code>. Turning it off empties the field on the observations that follow. The switch is process-wide. # Parameters - <code>enabled</code> — whether observations capture the response prefix.</td></tr>
 <tr><td><code>latestProviderFailureDiagnostics</code></td><td><code>latestProviderFailureDiagnostics(): ProviderFailureDiagnostic[]</code></td><td>Returns <code>ProviderFailureDiagnostic[]</code>.</td><td>Returns the retained diagnostics of failed provider calls made by foreign provider implementations, oldest first. A failure is recorded whether the implementation threw one of the contract’s <code>SdkError</code> variants or failed without a mapped error. The buffer keeps a bounded number of the most recent failures and drops older ones. Reading is non-destructive: the call neither records nor clears entries. The typed error still surfaces at the failing call; this readback lets a failure be classified after the fact. See <code>ProviderFailureDiagnostic</code> for the fields of an entry. # Returns The retained entries, oldest first.</td></tr>
@@ -11918,6 +12015,19 @@ offline graph.</li>
 </thead>
 <tbody>
 <tr><td><code>onDiagnosticEvent</code></td><td><code>onDiagnosticEvent(event: LogEvent): void</code></td><td>—</td><td>Receives one structured event, already gated by the subscription’s minimum severity.</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="diagnosticsubscription-2"><a class="header" href="#diagnosticsubscription-2">DiagnosticSubscription</a></h3>
+<p>Handle for exactly one diagnostics listener registration. Cancelling it removes that registration; cancelling it again is a no-op, and dropping the handle does not remove the registration.</p>
+<p><strong>Members</strong></p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Member</th><th>Signature</th><th>Returns / errors</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cancel</code></td><td><code>cancel(): void</code></td><td>—</td><td>Removes the registration this handle owns, so its listener stops receiving live events from the next event on. Cancelling an already cancelled subscription changes nothing. Named <code>cancel</code> because UniFFI generates a <code>close</code> for the object handle itself.</td></tr>
 </tbody>
 </table>
 </div>
@@ -13474,7 +13584,7 @@ offline graph.</li>
 <li><a href="#turn-by-turn-navigation-1">Turn-by-turn navigation</a></li>
 <li><a href="#offline-maps-1">Offline maps</a></li>
 </ul>
-<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=e9b7ec567d2f951a9af98a24863ae81981887cde:sha256:6945ea5f1c265cacd9dba486c9e8db4462e895c1b88a748108637f2910b9cb8f -->
+<div style="break-before: page; page-break-before: always;"></div><!-- generated-api-reference-provenance: revision=20ea58b7357cc007e0576b1617ffda59142d24e7:sha256:4e65ed4ea6516b7a82d422f236b8944f9cbc202a6f7b3e45a57de6f4bfe72d64 -->
 <h1 id="webassembly-api-reference"><a class="header" href="#webassembly-api-reference">WebAssembly API reference</a></h1>
 <blockquote>
 <p>Generated from the SDK contract and the generated WebAssembly bindings. Do not edit this page by hand; change the contract and regenerate the documentation.</p>
@@ -13497,6 +13607,7 @@ offline graph.</li>
 </div>
 <h2 id="mapcamera-3"><a class="header" href="#mapcamera-3">MapCamera</a></h2>
 <p>Anchored map camera (geographic center, zoom, bearing, pitch) mirroring the native [<code>rustic_maps_rendering::MapCamera</code>]. The ground point under the center always sits at the viewport center.</p>
+<p>The constructor takes the contract’s <code>GeographicCoordinate</code> record as its center, so the canvas class and the generated contract class share one constructor shape: <code>new MapCamera({latitude, longitude}, zoomLevel, bearingDegrees, pitchDegrees)</code>.</p>
 <p><strong>Construction</strong></p>
 <div class="table-wrapper">
 <table>
@@ -13504,7 +13615,7 @@ offline graph.</li>
 <tr><th>Constructor</th><th>Signature</th><th>Purpose</th></tr>
 </thead>
 <tbody>
-<tr><td><code>constructor</code></td><td><code>constructor(centerLatitude: number, centerLongitude: number, zoomLevel: number, bearingDegrees: number, pitchDegrees: number)</code></td><td>Builds a camera, clamping zoom and pitch and wrapping the bearing into <code>[0, 360)</code>, exactly like the native constructor.</td></tr>
+<tr><td><code>constructor</code></td><td><code>constructor(center: any, zoomLevel: number, bearingDegrees: number, pitchDegrees: number)</code></td><td>Builds a camera from a <code>{latitude, longitude}</code> center, clamping zoom and pitch and wrapping the bearing into <code>[0, 360)</code>, exactly like the native constructor. # Parameters - <code>center</code> — the contract <code>GeographicCoordinate</code> record placed at the viewport center. - <code>zoom_level</code> — zoom level, clamped to the valid range. - <code>bearing_degrees</code> — clockwise rotation from north, wrapped into <code>[0, 360)</code>. - <code>pitch_degrees</code> — tilt from straight down, clamped to the valid range. # Errors Throws <code>InvalidCoordinateInput</code> when the center is not a valid coordinate record or when a numeric argument is not finite.</td></tr>
 </tbody>
 </table>
 </div>
@@ -13515,7 +13626,7 @@ offline graph.</li>
 <tr><th>Member</th><th>Signature</th><th>Returns / errors</th><th>Purpose</th></tr>
 </thead>
 <tbody>
-<tr><td><code>fittingBounds</code></td><td><code>static fittingBounds(southWestLatitude: number, southWestLongitude: number, northEastLatitude: number, northEastLongitude: number, widthPixels: number, heightPixels: number, insetTopPixels: number, insetRightPixels: number, insetBottomPixels: number, insetLeftPixels: number, maximumZoomLevel: number): MapCamera</code></td><td>Returns <code>MapCamera</code>. Throws the verbatim failure message as a string.</td><td>Builds the camera that frames a bounding box inside the viewport’s inset region, mirroring the contract’s <code>fit_bounds</code> constructor: top-down and north-up, zoomed to the largest level that keeps the whole box inside the inset area (clamped to <code>maximum_zoom_level</code>), and centered on the inset region’s center. Fails with a message when the corners, viewport, insets or maximum zoom are unusable.</td></tr>
+<tr><td><code>fitBounds</code></td><td><code>static fitBounds(boundingBox: any, viewport: any, edgeInsets: any, maximumZoomLevel: number): MapCamera</code></td><td>Returns <code>MapCamera</code>. Throws the verbatim failure message as a string.</td><td>Builds the camera that frames a bounding box inside the viewport’s inset region, mirroring the contract’s <code>fit_bounds</code> factory: top-down and north-up, zoomed to the largest level that keeps the whole box inside the inset area (clamped to <code>maximum_zoom_level</code>), and centered on the inset region’s center. # Parameters - <code>bounding_box</code> — the contract <code>BoundingBox</code> record to frame. - <code>viewport</code> — the contract <code>ViewportSize</code> record, in pixels. - <code>edge_insets</code> — the contract <code>EdgeInsets</code> record, in pixels. - <code>maximum_zoom_level</code> — upper zoom bound for the fitted camera. # Returns The fitted camera pose. # Errors Throws <code>InvalidCoordinateInput</code> when the record fields are missing or non-numeric, the box is not canonical, the viewport is not positive, the insets are negative or unusable, the maximum zoom is not finite, or the box spans no positive world area.</td></tr>
 <tr><td><code>interpolate</code></td><td><code>static interpolate(startCamera: MapCamera, targetCamera: MapCamera, fraction: number): MapCamera</code></td><td>Returns <code>MapCamera</code>. Throws the verbatim failure message as a string.</td><td>Eases from <code>start_camera</code> toward <code>target_camera</code> over <code>fraction</code> — the contract’s <code>MapCamera.interpolate</code> member. The SDK’s one camera-interpolation curve: the fraction is clamped into <code>[0, 1]</code> and eased with smoothstep, the center travels the shortest longitude path in Mercator space, zoom and pitch interpolate linearly, and the bearing takes the shortest arc. Fractions at or below zero answer <code>start_camera</code> verbatim and fractions at or above one answer <code>target_camera</code> verbatim, so an animation’s endpoints are exact. # Parameters - <code>start_camera</code> — the pose the interpolation starts from. - <code>target_camera</code> — the pose the interpolation heads toward. - <code>fraction</code> — animation progress, clamped into <code>[0, 1]</code>. # Returns The camera pose at the eased progress between the two poses. # Errors Throws <code>InvalidCoordinateInput</code> when <code>fraction</code> is not finite.</td></tr>
 <tr><td><code>projectToScreen</code></td><td><code>projectToScreen(latitude: number, longitude: number, widthPixels: number, heightPixels: number, fieldOfViewDegrees: number): object</code></td><td>Returns <code>object</code>. Throws the verbatim failure message as a string.</td><td>Projects a coordinate to viewport pixels (origin top-left, y down), as <code>{x, y}</code>. Fails with a message when the point lies behind the camera.</td></tr>
 <tr><td><code>screenToGroundCoordinate</code></td><td><code>screenToGroundCoordinate(screenX: number, screenY: number, widthPixels: number, heightPixels: number, fieldOfViewDegrees: number): object</code></td><td>Returns <code>object</code>. Throws the verbatim failure message as a string.</td><td>Unprojects a viewport pixel onto the ground plane, as <code>{latitude, longitude}</code>. Fails with a message when the ray misses the ground (typically below the horizon at steep pitch).</td></tr>
@@ -13560,7 +13671,7 @@ offline graph.</li>
 <tr><td><code>viewportHeightPixels</code></td><td><code>viewportHeightPixels(): number</code></td><td>Returns <code>number</code>.</td><td>The render viewport height in pixels, the browser shape of the wrapper’s <code>viewportHeightPixels</code> readback. # Returns The surface extent the last frame configured, or zero before the first frame.</td></tr>
 <tr><td><code>viewportPixelExtent</code></td><td><code>viewportPixelExtent(): any</code></td><td>Returns <code>any</code>. Throws the verbatim failure message as a string.</td><td>The capped physical-pixel extent the surface is configured to, the browser shape of the wrapper’s <code>viewportPixelExtent</code> readback. # Returns <code>{widthPixels, heightPixels}</code>, or null before the first frame.</td></tr>
 <tr><td><code>displayScale</code></td><td><code>displayScale(): number</code></td><td>Returns <code>number</code>.</td><td>The device pixels one CSS pixel covers on this canvas — the browser shape of the wrapper’s <code>displayScale</code> readback. # Returns The drawing-buffer-to-layout ratio, or one before the page lays the canvas out.</td></tr>
-<tr><td><code>fitBounds</code></td><td><code>fitBounds(southWestLatitude: number, southWestLongitude: number, northEastLatitude: number, northEastLongitude: number, widthPixels: number, heightPixels: number, insetTopPixels: number, insetRightPixels: number, insetBottomPixels: number, insetLeftPixels: number, maximumZoomLevel: number): any</code></td><td>Returns <code>any</code>. Throws the verbatim failure message as a string.</td><td>Frames a bounding box in the caller’s viewport and adopts the fitted camera — the browser shape of the contract’s <code>MapView.fit_bounds</code>. The viewport and insets are explicit arguments, exactly like <code>MapCamera.fittingBounds</code> and <code>groundMetersPerScreenPixel</code>, because a page frames its CSS-pixel viewport rather than the canvas’ drawing buffer. The fit is top-down and north-up and keeps the whole box inside the inset area, clamped to <code>maximum_zoom_level</code>. # Parameters - <code>south_west_latitude</code> / <code>south_west_longitude</code> — the box’s south-west corner. - <code>north_east_latitude</code> / <code>north_east_longitude</code> — the box’s north-east corner. - <code>width_pixels</code> / <code>height_pixels</code> — the viewport extent. - <code>inset_top_pixels</code> / <code>inset_right_pixels</code> / <code>inset_bottom_pixels</code> / <code>inset_left_pixels</code> — pixels kept clear on each viewport edge. - <code>maximum_zoom_level</code> — upper zoom bound for the fitted camera. # Returns The adopted camera, or null before <code>initialize</code> (no surface yet); nothing changes in that case. # Errors Throws <code>InvalidCoordinateInput</code> when the bounding box is not canonical, the viewport is not positive, the insets are negative or unusable, the maximum zoom is not finite, or the box spans no positive world area. A refused fit keeps the previous camera.</td></tr>
+<tr><td><code>fitBounds</code></td><td><code>fitBounds(southWestLatitude: number, southWestLongitude: number, northEastLatitude: number, northEastLongitude: number, widthPixels: number, heightPixels: number, insetTopPixels: number, insetRightPixels: number, insetBottomPixels: number, insetLeftPixels: number, maximumZoomLevel: number): any</code></td><td>Returns <code>any</code>. Throws the verbatim failure message as a string.</td><td>Frames a bounding box in the caller’s viewport and adopts the fitted camera — the browser shape of the contract’s <code>MapView.fit_bounds</code>. The viewport and insets are explicit arguments, like <code>MapCamera.groundMetersPerScreenPixel</code>‘s viewport, because a page frames its CSS-pixel viewport rather than the canvas’ drawing buffer. The fit is top-down and north-up and keeps the whole box inside the inset area, clamped to <code>maximum_zoom_level</code>. # Parameters - <code>south_west_latitude</code> / <code>south_west_longitude</code> — the box’s south-west corner. - <code>north_east_latitude</code> / <code>north_east_longitude</code> — the box’s north-east corner. - <code>width_pixels</code> / <code>height_pixels</code> — the viewport extent. - <code>inset_top_pixels</code> / <code>inset_right_pixels</code> / <code>inset_bottom_pixels</code> / <code>inset_left_pixels</code> — pixels kept clear on each viewport edge. - <code>maximum_zoom_level</code> — upper zoom bound for the fitted camera. # Returns The adopted camera, or null before <code>initialize</code> (no surface yet); nothing changes in that case. # Errors Throws <code>InvalidCoordinateInput</code> when the bounding box is not canonical, the viewport is not positive, the insets are negative or unusable, the maximum zoom is not finite, or the box spans no positive world area. A refused fit keeps the previous camera.</td></tr>
 <tr><td><code>cameraGeographicBounds</code></td><td><code>cameraGeographicBounds(widthPixels: number, heightPixels: number, fieldOfViewDegrees: number): any</code></td><td>Returns <code>any</code>. Throws the verbatim failure message as a string.</td><td>Reads the geographic bounds of the viewport at the stored camera pose — the browser shape of the contract’s <code>MapView.camera_geographic_bounds</code>. The viewport and vertical field of view are explicit arguments, exactly like the projection methods, because the browser has no attached platform surface to read them from. The four viewport corners are unprojected first; a steep pitch can put the far corner below the horizon, so when fewer than three corners reach the ground the camera’s own ground scale bounds a box around its center instead. # Parameters - <code>width_pixels</code> / <code>height_pixels</code> — the viewport extent. - <code>field_of_view_degrees</code> — vertical field of view of the projection. # Returns <code>{southWestLatitude, southWestLongitude, northEastLatitude, northEastLongitude}</code>, or null when the projection cannot answer. # Errors Throws <code>InvalidCoordinateInput</code> for an invalid viewport.</td></tr>
 <tr><td><code>initialize</code></td><td><code>async initialize(): Promise&lt;string&gt;</code></td><td>Asynchronous. Returns <code>string</code>. Throws the verbatim failure message as a string.</td><td>Acquires the adapter and device, picks the pass-through surface format, and builds the tile pipeline. Resolves to the adapter description (graphics backend and adapter name) for the page’s status line, or fails when no WebGPU adapter supports this canvas — the page then degrades to the 2D tile grid overlay. Never callable twice on the same canvas.</td></tr>
 <tr><td><code>setCameraGestureActive</code></td><td><code>setCameraGestureActive(active: boolean): void</code></td><td>—</td><td>Reports a camera gesture in progress on the page’s own gesture surface: true from the pointer/wheel/key gesture’s start until it ends. The page owns gesture recognition, so it is the only side that knows a gesture is active. While the flag is set, every frame resolves the vector base in motion-graded mode — cached geometry at the last settled style zoom and no label assembly — and reports <code>motionGraded</code> in its statistics. Calling it with false and scheduling one more frame draws the settle: the resolved style and labels at the final pose. This is a browser surface seam, not a contract member: the native surface reads the same signal from the camera pose each frame, where the platform’s gesture recognizers already move it.</td></tr>
@@ -13843,6 +13954,18 @@ offline graph.</li>
 <tr><td><code>selectScaleBarScaleWithWidthRange</code></td><td><code>selectScaleBarScaleWithWidthRange(groundMetersPerScreenPixel: number, minimumWidthPixels: number, maximumWidthPixels: number): any</code></td><td>Returns <code>any</code>. Throws the verbatim failure message as a string.</td><td>Selects the scale-bar ladder distance that fits an explicit width range.</td></tr>
 <tr><td><code>scaleBarDistanceLabelText</code></td><td><code>scaleBarDistanceLabelText(distanceMeters: number): string</code></td><td>Returns <code>string</code>.</td><td>The selected ladder distance’s metric label.</td></tr>
 <tr><td><code>traceDispatchIntervalMilliseconds</code></td><td><code>traceDispatchIntervalMilliseconds(recordedSampleIntervalSeconds: number, playbackAccelerationFactor: number): number</code></td><td>Returns <code>number</code>.</td><td>The replay dispatch interval for a recorded trace, in milliseconds.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="canvastile_cachers"><a class="header" href="#canvastile_cachers">canvas/tile_cache.rs</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Function</th><th>Signature</th><th>Returns / errors</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>installTilePayloadCache</code></td><td><code>installTilePayloadCache(read: Function, write: Function): void</code></td><td>—</td><td>Installs a page-backed payload cache. <code>read</code> receives a storage key and resolves the stored payload (<code>Uint8Array</code>, or <code>null</code> when absent); <code>write</code> receives a storage key and an encoded payload and resolves when it is stored. This is the persistent-cache seam; the default stores nothing.</td></tr>
+<tr><td><code>clearTilePayloadCache</code></td><td><code>clearTilePayloadCache(): void</code></td><td>—</td><td>Removes the installed payload cache, returning the fetch path to its store-nothing default.</td></tr>
 </tbody>
 </table>
 </div>
@@ -14357,6 +14480,13 @@ renaming them. An upgrade therefore does not rewrite your calls. The
 <a href="#changelog">changelog</a> records what each area adds, and the
 <a href="#versions-and-support">versions and support</a> page explains how releases are
 numbered.</p>
+<p>Two shapes are closed sets rather than open ones: the error’s variants and
+<code>ProviderContract</code>. A release may add a variant to either — that is an
+addition, not a removal — but code that matches every variant today must be
+ready for one it does not know. Swift’s generated <code>SdkError</code> is an enum, so an
+exhaustive <code>switch</code> written against today’s cases needs a <code>default</code> arm that
+reports the case it does not know; the exception-based targets throw and need
+no change. The changelog names every added variant.</p>
 <p>Every target answers <code>getSdkCompiledVersion</code>, which reports the version of the
 loaded core. Compare it with the artifact you shipped; a mismatch means your
 dependency declaration and the loaded library disagree.</p>
@@ -14430,7 +14560,8 @@ topics.</li>
 <h2 id="the-error-model-1"><a class="header" href="#the-error-model-1">The error model</a></h2>
 <p>Every failure the contract declares is one variant of <code>SdkError</code>. A variant that
 carries a <code>detail</code> field carries the provider’s or the validator’s reason
-verbatim: surface that text as it arrives. <code>ProviderNotConfigured</code> carries the
+verbatim: keep it as it arrives, and show users your own wording.
+<code>ProviderNotConfigured</code> carries the
 contract name instead of a detail string, and <code>RateLimitExhausted</code> carries no
 payload. Retry <code>NetworkRequestFailed</code> with backoff, <code>RateLimitExhausted</code> after
 the next refill, and <code>RenderingSurfaceUnavailable</code> on the next frame. The other

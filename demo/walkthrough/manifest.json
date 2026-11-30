@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "artifact": "reference-walkthrough",
-  "source_commit": "e9b7ec567d2f951a9af98a24863ae81981887cde",
+  "source_commit": "20ea58b7357cc007e0576b1617ffda59142d24e7",
   "contract": {
     "path": "platform/reference-walkthrough.json",
     "sha256": "26b57dfa6ffef1bd5a16608c7086280a473f1bf531a205c1a7aecfe7cbaf9c2c"

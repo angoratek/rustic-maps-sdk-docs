@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a4bde3ad.js";
+            window.path_to_searchindex_js = "searchindex-9e2e01db.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-61fb7536.js"></script>
@@ -195,6 +195,13 @@ renaming them. An upgrade therefore does not rewrite your calls. The
 <a href="changelog.html">changelog</a> records what each area adds, and the
 <a href="versions-and-support.html">versions and support</a> page explains how releases are
 numbered.</p>
+<p>Two shapes are closed sets rather than open ones: the error’s variants and
+<code>ProviderContract</code>. A release may add a variant to either — that is an
+addition, not a removal — but code that matches every variant today must be
+ready for one it does not know. Swift’s generated <code>SdkError</code> is an enum, so an
+exhaustive <code>switch</code> written against today’s cases needs a <code>default</code> arm that
+reports the case it does not know; the exception-based targets throw and need
+no change. The changelog names every added variant.</p>
 <p>Every target answers <code>getSdkCompiledVersion</code>, which reports the version of the
 loaded core. Compare it with the artifact you shipped; a mismatch means your
 dependency declaration and the loaded library disagree.</p>
@@ -268,7 +275,8 @@ topics.</li>
 <h2 id="the-error-model"><a class="header" href="#the-error-model">The error model</a></h2>
 <p>Every failure the contract declares is one variant of <code>SdkError</code>. A variant that
 carries a <code>detail</code> field carries the provider’s or the validator’s reason
-verbatim: surface that text as it arrives. <code>ProviderNotConfigured</code> carries the
+verbatim: keep it as it arrives, and show users your own wording.
+<code>ProviderNotConfigured</code> carries the
 contract name instead of a detail string, and <code>RateLimitExhausted</code> carries no
 payload. Retry <code>NetworkRequestFailed</code> with backoff, <code>RateLimitExhausted</code> after
 the next refill, and <code>RenderingSurfaceUnavailable</code> on the next frame. The other

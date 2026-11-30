@@ -24,7 +24,7 @@
 <a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">pub const </span>WIRE_TYPE_FIXED32: u64 = <span class="number">5</span>;
 <a href=#25 id=25 data-nosnippet>25</a>
 <a href=#26 id=26 data-nosnippet>26</a><span class="doccomment">/// The most bytes a 64-bit varint occupies (7 bits per byte).
-<a href=#27 id=27 data-nosnippet>27</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>MAX_VARINT_LENGTH_BYTES: u32 = <span class="number">10</span>;
+<a href=#27 id=27 data-nosnippet>27</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>MAXIMUM_VARINT_LENGTH_BYTES: u32 = <span class="number">10</span>;
 <a href=#28 id=28 data-nosnippet>28</a>
 <a href=#29 id=29 data-nosnippet>29</a><span class="doccomment">/// Number of payload bits each varint byte carries.
 <a href=#30 id=30 data-nosnippet>30</a></span><span class="kw">const </span>VARINT_BITS_PER_BYTE: u32 = <span class="number">7</span>;
@@ -67,10 +67,10 @@
 <a href=#67 id=67 data-nosnippet>67</a>    }
 <a href=#68 id=68 data-nosnippet>68</a>
 <a href=#69 id=69 data-nosnippet>69</a>    <span class="doccomment">/// Reads a base-128 varint, rejecting byte counts past
-<a href=#70 id=70 data-nosnippet>70</a>    /// [`MAX_VARINT_LENGTH_BYTES`] and payloads that overflow 64 bits.
+<a href=#70 id=70 data-nosnippet>70</a>    /// [`MAXIMUM_VARINT_LENGTH_BYTES`] and payloads that overflow 64 bits.
 <a href=#71 id=71 data-nosnippet>71</a>    </span><span class="kw">pub fn </span>read_varint(<span class="kw-2">&amp;mut </span><span class="self">self</span>, context: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) -&gt; <span class="prelude-ty">Result</span>&lt;u64, VectorTileError&gt; {
 <a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">let </span><span class="kw-2">mut </span>value: u64 = <span class="number">0</span>;
-<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">for </span>byte_index <span class="kw">in </span><span class="number">0</span>..MAX_VARINT_LENGTH_BYTES {
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">for </span>byte_index <span class="kw">in </span><span class="number">0</span>..MAXIMUM_VARINT_LENGTH_BYTES {
 <a href=#74 id=74 data-nosnippet>74</a>            <span class="kw">let </span>byte = <span class="self">self</span>.next_byte(context)<span class="question-mark">?</span>;
 <a href=#75 id=75 data-nosnippet>75</a>            <span class="kw">let </span>payload = u64::from(byte &amp; <span class="number">0b0111_1111</span>);
 <a href=#76 id=76 data-nosnippet>76</a>            <span class="kw">let </span>shift = byte_index * VARINT_BITS_PER_BYTE;
@@ -84,7 +84,7 @@
 <a href=#84 id=84 data-nosnippet>84</a>            }
 <a href=#85 id=85 data-nosnippet>85</a>        }
 <a href=#86 id=86 data-nosnippet>86</a>        <span class="prelude-val">Err</span>(VectorTileError::VarintByteCountExceeded {
-<a href=#87 id=87 data-nosnippet>87</a>            maximum_byte_count: MAX_VARINT_LENGTH_BYTES,
+<a href=#87 id=87 data-nosnippet>87</a>            maximum_byte_count: MAXIMUM_VARINT_LENGTH_BYTES,
 <a href=#88 id=88 data-nosnippet>88</a>            context,
 <a href=#89 id=89 data-nosnippet>89</a>        })
 <a href=#90 id=90 data-nosnippet>90</a>    }

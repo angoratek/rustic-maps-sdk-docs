@@ -7,7 +7,7 @@ in-memory archive bytes: the native counterpart of the wasm
 <code>offlineRouteFromArchiveBytes</code> export, and the contract’s
 <code>offline_route_from_archive_bytes</code> free helper.</p>
 <p>Both surfaces delegate to
-<a href="../../rustic_maps_core/offline_routing/struct.ArchiveOfflineRoutingProvider.html" title="struct rustic_maps_core::offline_routing::ArchiveOfflineRoutingProvider"><code>rustic_maps_core::offline_routing::ArchiveOfflineRoutingProvider</code></a>,
+[<code>rustic_maps_core::offline_routing::ArchiveOfflineRoutingProvider</code>],
 so the answer cannot drift between native and browser. The request uses
 the graph profile’s default options (automobile, fastest, metric); the
 archive is validated in memory before routing. The archive validation and

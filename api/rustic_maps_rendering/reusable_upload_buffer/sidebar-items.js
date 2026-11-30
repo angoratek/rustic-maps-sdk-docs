@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["UPLOAD_BUFFER_ALIGNMENT_BYTES","UPLOAD_BUFFER_GROWTH_FACTOR"],"struct":["ReusableUploadBuffer"]};

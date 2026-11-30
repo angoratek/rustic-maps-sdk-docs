@@ -1,4 +1,4 @@
-source_commit: e9b7ec567d2f951a9af98a24863ae81981887cde
+source_commit: 20ea58b7357cc007e0576b1617ffda59142d24e7
 dirty_tree: no
 generator: scripts/build-docs-site.sh (rustic-maps-sdk)
 content_license: MIT OR Apache-2.0

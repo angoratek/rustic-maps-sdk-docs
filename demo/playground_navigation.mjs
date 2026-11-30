@@ -34,8 +34,10 @@ import {
   REFERENCE_SCENE_ARTIFACT,
 } from './overlay_scenes.mjs';
 import {
+  DEVICE_LOCATION_START_ACTION_TEXT,
   DEVICE_LOCATION_STATUS_IDENTIFIER,
   DEVICE_LOCATION_STATUS_NAMES,
+  DEVICE_LOCATION_STOP_ACTION_TEXT,
   MY_LOCATION_CHIP_FILLED_MARK,
   ORIGIN_MY_LOCATION_CHIP_IDENTIFIER,
   DESTINATION_MY_LOCATION_CHIP_IDENTIFIER,
@@ -447,12 +449,15 @@ export function defineNavigation(runtime) {
     return null;
   }
 
-  /** Reflects the source state in the panel row, the Stop action and the
-   * two route-field chips. */
+  /** Reflects the source state in the panel row, its Start/Stop actions and
+   * the two route-field chips. */
   function refresh_device_location_status_row() {
     runtime.shared.device_location_status.textContent =
       device_location_status_text(runtime.state.device_location_status_name);
     const source_is_on = runtime.state.device_location_watch_identifier !== null;
+    runtime.shared.device_location_start_control.textContent = DEVICE_LOCATION_START_ACTION_TEXT;
+    runtime.shared.device_location_stop_control.textContent = DEVICE_LOCATION_STOP_ACTION_TEXT;
+    runtime.shared.device_location_start_control.hidden = source_is_on;
     runtime.shared.device_location_stop_control.hidden = !source_is_on;
     runtime.shared.my_location_control.setAttribute('aria-pressed', String(source_is_on));
     runtime.services.refresh_my_location_control();
@@ -1041,8 +1046,10 @@ export function defineNavigation(runtime) {
     runtime.services.apply_location_indicator(null, null);
     if (pre_trip_camera) {
       runtime.services.adopt_camera(new window.mapTest.MapCamera(
-        pre_trip_camera.centerLatitudeDegrees,
-        pre_trip_camera.centerLongitudeDegrees,
+        {
+          latitude: pre_trip_camera.centerLatitudeDegrees,
+          longitude: pre_trip_camera.centerLongitudeDegrees,
+        },
         pre_trip_camera.zoomLevel,
         pre_trip_camera.bearingDegrees,
         pre_trip_camera.pitchDegrees,
@@ -1783,17 +1790,28 @@ export function installNavigationPhase10(runtime) {
         'Plan the route, then start the trip.');
     }
 
+    /** One message row in the result list, unhiding the list. */
+    function render_trip_results_message(message_text) {
+      const message_item = document.createElement('li');
+      message_item.className = 'trip-result-empty';
+      message_item.textContent = message_text;
+      runtime.shared.trip_search_results_element.appendChild(message_item);
+      runtime.shared.trip_search_results_element.hidden = false;
+    }
+
     /** The result list of one field's search; a row fills that field. An
-     * empty answer shows the shared empty-state hint instead of a silently
-     * hidden list. */
+     * answer with no rows shows the shared no-match sentence and a failed
+     * answer the shared unavailable sentence, so neither leaves the field
+     * looking like an unanswered search. */
     function render_trip_results(field_key, result_rows) {
       runtime.shared.trip_search_results_element.textContent = '';
+      if (result_rows === null) {
+        render_trip_results_message(
+          ui_label_text('plan.autocomplete_unavailable'));
+        return;
+      }
       if (result_rows.length === 0) {
-        const empty_item = document.createElement('li');
-        empty_item.className = 'trip-result-empty';
-        empty_item.textContent = ui_label_text('plan.empty_results_hint');
-        runtime.shared.trip_search_results_element.appendChild(empty_item);
-        runtime.shared.trip_search_results_element.hidden = false;
+        render_trip_results_message(ui_label_text('plan.no_matches'));
         return;
       }
       for (const result_row of result_rows) {
@@ -1869,6 +1887,7 @@ export function installNavigationPhase10(runtime) {
         }
       } catch (error) {
         runtime.services.set_provider_status(`Refused: ${String(error)}`, 'warning');
+        render_trip_results(field_key, null);
       }
     }
 
@@ -1927,7 +1946,7 @@ export function installNavigationPhase10(runtime) {
         })).slice(0, runtime.shared.AUTOCOMPLETE_MAXIMUM_RESULTS);
       } catch (error) {
         runtime.services.set_provider_status(`Refused: ${String(error)}`, 'warning');
-        return [];
+        return null;
       }
     }
 
@@ -2209,19 +2228,18 @@ export function installNavigationPhase10(runtime) {
       if (fitted_camera === null || fitted_camera === undefined) {
         // The view answers null before its surface initializes (a route
         // planned while the renderer is still starting); the camera's own
-        // fitted constructor frames that route so the fit is not lost.
+        // fitted factory frames that route so the fit is not lost.
         try {
-          fitted_camera = window.mapTest.MapCamera.fittingBounds(
-            route_box.south_west.latitude,
-            route_box.south_west.longitude,
-            route_box.north_east.latitude,
-            route_box.north_east.longitude,
-            viewport.width,
-            viewport.height,
-            edge_insets.top,
-            edge_insets.right,
-            edge_insets.bottom,
-            edge_insets.left,
+          fitted_camera = window.mapTest.MapCamera.fitBounds(
+            {
+              southWest: route_box.south_west,
+              northEast: route_box.north_east,
+            },
+            {
+              widthPixels: viewport.width,
+              heightPixels: viewport.height,
+            },
+            edge_insets,
             TRIP_FIT_MAXIMUM_ZOOM_LEVEL,
           );
         } catch (fit_failure) {
@@ -3017,8 +3035,12 @@ export function installNavigationPhase14(runtime) {
     chip?.addEventListener('click', () => runtime.services.start_my_location_chip_fill(field_key));
   }
 
-  // The panel's Stop action is the only way to stop the source; the
-  // settings sheet's row is a pointer to the panel, wired below.
+  // The panel's Start and Stop actions are the location surface's own
+  // controls; the settings sheet's row is a pointer to the panel, wired below.
+  runtime.shared.device_location_start_control.addEventListener('click', () => {
+    runtime.services.start_device_location({ centerOnFirstFix: true });
+  });
+
   runtime.shared.device_location_stop_control.addEventListener('click', () => {
     runtime.services.stop_device_location();
   });

@@ -3,13 +3,13 @@ authenticated style-resource client.</p>
 <p>A style document published by a tileset’s provider names its glyph
 endpoint as a template (<code>…/{fontstack}/{range}.pbf</code>). The ranges are only
 served to a request carrying the provider’s credential, so the fetch goes
-through <a href="../../rustic_maps_core/style_resources/trait.StyleResourceClient.html" title="trait rustic_maps_core::style_resources::StyleResourceClient"><code>StyleResourceClient</code></a> and the credential never reaches this
+through [<code>StyleResourceClient</code>] and the credential never reaches this
 crate. The template resolves against the style document’s own address, and
 the result must land on the document’s origin or on a host the provider
 declared: any other host is refused before a request is made, because a
 style document must not be able to aim the provider credential at a host
 the provider did not declare.</p>
-<p>Decoded ranges are retained in a <a href="../../rustic_maps_glyphs/range_cache/struct.GlyphRangeCache.html" title="struct rustic_maps_glyphs::range_cache::GlyphRangeCache"><code>GlyphRangeCache</code></a> keyed by the
+<p>Decoded ranges are retained in a [<code>GlyphRangeCache</code>] keyed by the
 provider’s namespace, the font stack and the range, so two providers
 serving the same font-stack name never share a range and a repeated frame
 costs no request.</p>

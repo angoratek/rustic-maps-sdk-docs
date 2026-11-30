@@ -24,6 +24,7 @@
 // the concern graph stays acyclic.
 
 import {
+  DEVICE_LOCATION_START_IDENTIFIER,
   DEVICE_LOCATION_STATUS_IDENTIFIER,
   DEVICE_LOCATION_STOP_IDENTIFIER,
   RASTER_RETRY_BACKGROUND_COLOR,
@@ -48,6 +49,7 @@ import {
 import {
   ui_label_text,
 } from './ui_strings.mjs';
+import { defaultFieldOfViewDegrees } from './generated/index.js';
 
 export function defineMapSurface(runtime) {
   function prefers_reduced_motion() {
@@ -101,8 +103,10 @@ export function defineMapSurface(runtime) {
   function update_camera(changes) {
     const pose = runtime.services.camera_pose();
     runtime.services.adopt_camera(new window.mapTest.MapCamera(
-      changes.latitude ?? pose.latitude,
-      changes.longitude ?? pose.longitude,
+      {
+        latitude: changes.latitude ?? pose.latitude,
+        longitude: changes.longitude ?? pose.longitude,
+      },
       changes.zoom ?? pose.zoom,
       changes.bearing ?? pose.bearing,
       changes.pitch ?? pose.pitch,
@@ -115,8 +119,7 @@ export function defineMapSurface(runtime) {
   function build_camera() {
     const pose = runtime.services.camera_pose();
     return new window.mapTest.MapCamera(
-      pose.latitude,
-      pose.longitude,
+      { latitude: pose.latitude, longitude: pose.longitude },
       pose.zoom,
       pose.bearing,
       pose.pitch,
@@ -579,8 +582,7 @@ export function defineMapSurface(runtime) {
   function apply_camera_pose(pose) {
     if (!pose) return false;
     runtime.services.adopt_camera(new window.mapTest.MapCamera(
-      pose.latitude,
-      pose.longitude,
+      { latitude: pose.latitude, longitude: pose.longitude },
       pose.zoomLevel,
       pose.bearingDegrees,
       pose.pitchDegrees,
@@ -1001,7 +1003,8 @@ export function installMapSurfacePhase1(runtime) {
 
   runtime.shared.INITIAL_CAMERA_LONGITUDE_DEGREES = -121.4944;
 
-  runtime.shared.FIELD_OF_VIEW_DEGREES = 60;
+  /** The renderer's default field of view, read from the contract. */
+  runtime.shared.FIELD_OF_VIEW_DEGREES = defaultFieldOfViewDegrees();
 
   /** Characters a query needs before type-ahead asks the provider. */
   runtime.shared.AUTOCOMPLETE_MINIMUM_QUERY_CHARACTERS = 3;
@@ -1173,6 +1176,9 @@ export function installMapSurfacePhase4(runtime) {
   // sheet's detail line keeps the navigation and fix prose.
   runtime.shared.device_location_status = document.getElementById(DEVICE_LOCATION_STATUS_IDENTIFIER);
 
+  runtime.shared.device_location_start_control =
+    document.getElementById(DEVICE_LOCATION_START_IDENTIFIER);
+
   runtime.shared.device_location_stop_control =
     document.getElementById(DEVICE_LOCATION_STOP_IDENTIFIER);
 
@@ -1212,8 +1218,10 @@ export function installMapSurfacePhase5(runtime) {
   // manipulates, and it is replaced (never mutated) when a new pose is
   // adopted because the binding is an immutable value type.
   runtime.state.camera_state = new window.mapTest.MapCamera(
-    runtime.shared.INITIAL_CAMERA_LATITUDE_DEGREES,
-    runtime.shared.INITIAL_CAMERA_LONGITUDE_DEGREES,
+    {
+      latitude: runtime.shared.INITIAL_CAMERA_LATITUDE_DEGREES,
+      longitude: runtime.shared.INITIAL_CAMERA_LONGITUDE_DEGREES,
+    },
     runtime.shared.INITIAL_ZOOM_LEVEL,
     0,
     0,

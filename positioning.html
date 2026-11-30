@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a4bde3ad.js";
+            window.path_to_searchindex_js = "searchindex-9e2e01db.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-61fb7536.js"></script>
@@ -188,6 +188,10 @@ smoothed course, centre the camera on each fix at follow zoom 15, and stop the s
 and clear the layer when the control is turned off. A denied permission, a disabled
 service, an unavailable source and a timeout read the same words on every platform.</p>
 <h2 id="android"><a class="header" href="#android">Android</a></h2>
+<p>Declare the permission in <code>AndroidManifest.xml</code> first. Without the declaration the
+system refuses every runtime request, and <code>start()</code> reports the refusal.</p>
+<pre><code class="language-xml">&lt;uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" /&gt;
+</code></pre>
 <pre><code class="language-kotlin">import com.rusticmaps.sdk.DeviceLocationSource
 import uniffi.rustic_maps.LocationIndicatorState
 import uniffi.rustic_maps.LocationIndicatorStyle
@@ -222,6 +226,8 @@ if (!deviceLocationSource.start()) {
 deviceLocationSource.stop()
 </code></pre>
 <h2 id="ios"><a class="header" href="#ios">iOS</a></h2>
+<p>Add <code>NSLocationWhenInUseUsageDescription</code> to the app’s <code>Info.plist</code>; the source raises
+the when-in-use prompt from <code>requestWhenInUseAuthorization()</code>.</p>
 <!-- docs-snippet: skip — the snippet uses the MapNativeCoreUI view's location layer and its DeviceLocationSource, which the contract-only Swift snippet check does not mirror. -->
 <pre><code class="language-swift">import MapNativeCoreUI
 import RusticMapsSDK
@@ -245,7 +251,6 @@ let deviceLocationSource = DeviceLocationSource(
         )
     }
 )
-// The Info.plist declares NSLocationWhenInUseUsageDescription.
 deviceLocationSource.requestWhenInUseAuthorization()
 deviceLocationSource.start()
 // Later:
@@ -266,8 +271,10 @@ if (started) {
 const sourceStatus = await sdk.deviceLocationSourceStatus();
 await sdk.stopDeviceLocation();
 </code></pre>
-<p>Ask for the Android runtime permission with <code>PermissionsAndroid</code> before
-<code>startDeviceLocation</code>; iOS raises the authorization prompt from the source.</p>
+<p>The Android manifest declares <code>ACCESS_FINE_LOCATION</code> and the iOS <code>Info.plist</code> carries
+<code>NSLocationWhenInUseUsageDescription</code>. Ask for the Android runtime permission with
+<code>PermissionsAndroid</code> before <code>startDeviceLocation</code>; iOS raises the authorization prompt
+from the source.</p>
 <h2 id="webassembly"><a class="header" href="#webassembly">WebAssembly</a></h2>
 <pre><code class="language-ts">import { PositionController, PositionSourceError } from './web/rustic_maps.js';
 

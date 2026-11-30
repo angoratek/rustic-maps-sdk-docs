@@ -5,7 +5,7 @@
     &amp;mut self,
     context: &amp;'static <a class="primitive" href="https://doc.rust-lang.org/1.99.0/std/primitive.str.html">str</a>,
 ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.99.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.99.0/std/primitive.u64.html">u64</a>, <a class="enum" href="../enum.VectorTileError.html" title="enum rustic_maps_vector_tiles::VectorTileError">VectorTileError</a>&gt;</h4></section></summary><div class="docblock"><p>Reads a base-128 varint, rejecting byte counts past
-[<code>MAX_VARINT_LENGTH_BYTES</code>] and payloads that overflow 64 bits.</p>
+[<code>MAXIMUM_VARINT_LENGTH_BYTES</code>] and payloads that overflow 64 bits.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.read_field_key" class="method"><a class="src rightside" href="../../src/rustic_maps_vector_tiles/wire.rs.html#94-130">Source</a><h4 class="code-header">pub fn <a href="#method.read_field_key" class="fn">read_field_key</a>(
     &amp;mut self,
     context: &amp;'static <a class="primitive" href="https://doc.rust-lang.org/1.99.0/std/primitive.str.html">str</a>,
